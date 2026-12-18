@@ -1,0 +1,32 @@
+# Copy this file to `mcpsense.toml` and adjust paths for your machine.
+# `mcpsense.toml` is gitignored so your personal paths stay local.
+
+port = 7780
+sound_muted = false
+auto_focus_pin = true
+log_buffer_size = 500
+window_width = 560
+window_height = 810
+
+# Shallow depth-1 folders watched for unregistered MCP projects & safe uninstall checks
+watch_folders = [
+  "C:\\Tools\\mcp",
+]
+
+[figcraft]
+dir = ""
+env_file = ""
+exe_path = ""
+admin_url = "http://127.0.0.1:7790"
+local_port = 7789
+admin_port = 7790
+tunnel_name = ""
+tunnel_config = "C:\\Users\\YOUR_USER\\.cloudflared\\config.yml"
+log_out = ""
+log_err = ""
+
+[harn]
+exe_path = "harn.exe"
+companion_exe = ""
+data_dir = ""
+db_path = ""

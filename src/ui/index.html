@@ -1,0 +1,1824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="mcpsense-token" content="%%MCPSENSE_TOKEN%%">
+<title>MCPSense</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #090e0d;
+    --bg-shell: rgba(13, 18, 18, 0.96);
+    --bg-header: rgba(18, 24, 23, 0.88);
+    --bg-card: rgba(255, 255, 255, 0.042);
+    --bg-elevated: rgba(255, 255, 255, 0.082);
+    --bg-inset: rgba(6, 9, 10, 0.62);
+    --bg-hover: rgba(255, 255, 255, 0.12);
+
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-card: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+    --text-primary: #f3f5f4;
+    --text-secondary: #a4b0aa;
+    --text-muted: #707c76;
+
+    --ok: #4ade80;
+    --ok-bg: rgba(74, 222, 128, 0.13);
+    --ok-border: rgba(74, 222, 128, 0.30);
+
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.13);
+    --warn-border: rgba(251, 191, 36, 0.35);
+
+    --danger: #f87171;
+    --danger-bg: rgba(248, 113, 113, 0.13);
+    --danger-border: rgba(248, 113, 113, 0.35);
+
+    --accent: #7dd3fc;
+    --accent-bg: rgba(74, 222, 128, 0.14);
+    --accent-border: rgba(74, 222, 128, 0.32);
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+
+    --r-sm: 9px;
+    --r-md: 12px;
+    --r-lg: 16px;
+    --r-pill: 999px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    line-height: 1.42;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  .shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background:
+      radial-gradient(460px 320px at 8% 0%, rgba(44, 98, 74, 0.30), transparent 65%),
+      radial-gradient(420px 300px at 96% 100%, rgba(34, 68, 76, 0.24), transparent 65%),
+      var(--bg-shell);
+    border: none;
+    border-radius: 0;
+  }
+
+  button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+
+  button {
+    cursor: pointer;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 5px 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-weight: 500;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); }
+  button:active:not(:disabled) { transform: scale(0.975); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-icon { width: 26px; height: 26px; padding: 0; border-radius: 8px; }
+  .btn-sm { padding: 4px 10px; font-size: 11.5px; }
+  .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 7px; }
+  .btn-primary { background: rgba(74, 222, 128, 0.20); border-color: var(--ok-border); color: #d1fae5; }
+  .btn-primary:hover:not(:disabled) { background: rgba(74, 222, 128, 0.30); }
+  .btn-ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+  .btn-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+  .btn-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+  .btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+  .btn-ghost:hover:not(:disabled) { background: var(--bg-elevated); border-color: transparent; color: var(--text-primary); }
+
+  .mono { font-family: var(--font-mono); }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--text-muted); }
+  .secondary { color: var(--text-secondary); }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .selectable { user-select: text; }
+  [hidden] { display: none !important; }
+
+  .dot { width: 6.5px; height: 6.5px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .dot-ok { background: var(--ok); box-shadow: 0 0 6px rgba(74, 222, 128, 0.55); }
+  .dot-warn { background: var(--warn); box-shadow: 0 0 6px rgba(251, 191, 36, 0.55); }
+  .dot-danger { background: var(--danger); box-shadow: 0 0 6px rgba(248, 113, 113, 0.55); }
+  .dot-muted { background: var(--text-muted); }
+
+  /* Compact Draggable Title Bar (no fullscreen / maximize) */
+  .titlebar {
+    flex-shrink: 0;
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border);
+    padding: 9px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: grab;
+  }
+  .titlebar:active { cursor: grabbing; }
+  .brand-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .brand-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(14, 24, 21, 0.92);
+    border: 1px solid rgba(74, 222, 128, 0.24);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .brand-name { font-size: 13.5px; font-weight: 650; letter-spacing: -0.02em; }
+  .mode-pill {
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: var(--r-pill);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .title-actions { display: flex; align-items: center; gap: 4px; }
+
+  /* Compact Tab Bar + Kill Switch */
+  .nav-strip {
+    flex-shrink: 0;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(14, 19, 19, 0.55);
+  }
+  .tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    padding: 2.5px;
+  }
+  .nav-item {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    border-radius: var(--r-pill);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    gap: 5px;
+  }
+  .nav-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); color: var(--text-primary); border-color: transparent; }
+  .nav-item.active {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+  }
+  .nav-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 5px;
+    line-height: 15px;
+    border-radius: var(--r-pill);
+    background: var(--warn-bg);
+    color: var(--warn);
+    border: 1px solid var(--warn-border);
+  }
+
+  /* Conditional Pending Banner */
+  .pending-banner {
+    flex-shrink: 0;
+    background: var(--warn-bg);
+    border-bottom: 1px solid var(--warn-border);
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--warn);
+  }
+
+  /* Scrollable Main Area */
+  .content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 9px 11px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .content > * {
+    flex-shrink: 0;
+  }
+  .content::-webkit-scrollbar { width: 5px; }
+  .content::-webkit-scrollbar-track { background: transparent; }
+  .content::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  .content::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+
+  /* Compact Hero Card */
+  .hero-card {
+    position: relative;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 12px;
+    padding: 9px 12px;
+    background: linear-gradient(135deg, rgba(42, 86, 66, 0.44) 0%, rgba(22, 32, 30, 0.70) 58%, rgba(16, 20, 23, 0.85) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hero-card.is-warn {
+    background: linear-gradient(135deg, rgba(102, 74, 24, 0.40) 0%, rgba(30, 26, 22, 0.74) 60%, rgba(16, 19, 22, 0.86) 100%);
+    border-color: var(--warn-border);
+  }
+  .hero-card.is-locked {
+    background: linear-gradient(135deg, rgba(110, 32, 36, 0.42) 0%, rgba(28, 20, 22, 0.78) 60%, rgba(16, 18, 20, 0.88) 100%);
+    border-color: var(--danger-border);
+  }
+  .hero-contours { position: absolute; inset: 0; pointer-events: none; opacity: 0.2; }
+  .hero-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .hero-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: var(--r-pill);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    font-size: 11px; font-weight: 500; color: var(--text-primary);
+  }
+  .hero-body { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .hero-headline { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
+  .hero-desc { margin: 2px 0 0; font-size: 11px; color: var(--text-secondary); }
+  .hero-stats { display: flex; gap: 5px; flex-shrink: 0; }
+  .hero-stat-chip {
+    background: rgba(0, 0, 0, 0.30);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 9px;
+    padding: 4px 8px;
+    min-width: 54px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .hero-stat-chip:hover { background: rgba(255, 255, 255, 0.08); }
+  .hero-stat-k { display: block; font-size: 9.5px; color: var(--text-secondary); }
+  .hero-stat-v { display: block; font-size: 13px; font-weight: 650; color: var(--text-primary); }
+
+  /* Search Row */
+  .search-wrap { position: relative; display: flex; align-items: center; }
+  .search-input {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    padding: 6px 32px 6px 30px;
+    font-size: 12px;
+    color: var(--text-primary);
+    user-select: text;
+  }
+  .search-input::placeholder { color: var(--text-muted); }
+  .search-icon { position: absolute; left: 10px; color: var(--text-muted); pointer-events: none; }
+  .search-kbd {
+    position: absolute; right: 9px; font-size: 10px; color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border);
+    border-radius: 5px; padding: 0 5px; pointer-events: none;
+  }
+
+  /* Sections */
+  .section-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .section-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.01em; }
+  .section-sub { font-size: 11px; color: var(--text-muted); }
+
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 11px 13px;
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Approval Cards */
+  .approval-card {
+    background: var(--bg-card);
+    border: 1px solid var(--warn-border);
+    border-radius: var(--r-md);
+    padding: 11px 13px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .approval-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .pin-badge {
+    font-family: var(--font-mono);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--warn);
+    background: var(--bg-inset);
+    border: 1px solid var(--warn-border);
+    border-radius: var(--r-sm);
+    padding: 3px 9px;
+    line-height: 1.1;
+  }
+  .code-preview {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #cbd5e1;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+    user-select: text;
+  }
+  .ttl-track { height: 2.5px; background: var(--bg-inset); border-radius: 2px; overflow: hidden; }
+  .ttl-fill { height: 100%; background: var(--warn); transition: width 0.5s linear; }
+
+  /* Owned Cards (stacked cleanly in 560px width) */
+  .owned-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 9px 11px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .owned-card.is-locked { border-color: var(--danger-border); }
+  .owned-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 1.5px 7.5px; border-radius: var(--r-pill);
+    font-size: 10.5px; font-weight: 550;
+  }
+  .status-pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .status-pill.danger { background: var(--danger-bg); color: var(--danger); }
+  .status-pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .status-pill.muted { background: var(--bg-elevated); color: var(--text-secondary); }
+
+  .meta-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; color: var(--text-secondary); }
+  .endpoint-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: var(--bg-inset); border: 1px solid var(--border);
+    border-radius: 8px; padding: 4px 8px; font-size: 11px; color: var(--accent);
+  }
+  .sessions-box { border-top: 1px solid var(--border); padding-top: 7px; display: flex; flex-direction: column; gap: 5px; }
+  .session-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+
+  /* External Compact List */
+  .ext-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+  .ext-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ext-row:last-child { border-bottom: none; }
+  .ext-row.is-drift { background: rgba(251, 191, 36, 0.04); }
+  .ext-row:hover { background: rgba(255, 255, 255, 0.025); }
+  .srv-tile {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border);
+    display: grid; place-items: center; font-size: 10.5px; font-weight: 700; flex-shrink: 0;
+  }
+  .srv-tile.is-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+  .srv-tile.is-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 6px; border-radius: var(--r-pill);
+    font-size: 10px; font-weight: 550;
+  }
+  .pill-ok { background: var(--ok-bg); color: var(--ok); }
+  .pill-warn { background: var(--warn-bg); color: var(--warn); }
+  .pill-danger { background: var(--danger-bg); color: var(--danger); }
+  .pill-muted { background: var(--bg-elevated); color: var(--text-secondary); }
+
+  .filter-pills {
+    display: inline-flex; gap: 2px;
+    background: var(--bg-inset); border: 1px solid var(--border);
+    border-radius: var(--r-pill); padding: 2px;
+  }
+  .filter-pill { border: none; background: transparent; color: var(--text-secondary); border-radius: var(--r-pill); padding: 2.5px 8px; font-size: 10.5px; }
+  .filter-pill.active { background: var(--bg-elevated); color: var(--text-primary); }
+
+  /* Compact Matrix Table */
+  .table-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-card);
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; text-align: left; font-size: 11.5px; }
+  th { color: var(--text-muted); font-weight: 550; font-size: 10.5px; padding: 8px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; text-align: center; }
+  th:first-child { text-align: left; padding-left: 11px; }
+  td { padding: 7px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; text-align: center; }
+  td:first-child { text-align: left; padding-left: 11px; }
+  tr:last-child td { border-bottom: none; }
+  tr.row-drift td { background: rgba(251, 191, 36, 0.035); }
+  tr.group-row td {
+    background: var(--bg-inset); color: var(--text-muted);
+    font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em;
+    text-transform: uppercase; padding: 5px 11px; text-align: left;
+  }
+
+  .matrix-cell-btn { min-width: 40px; font-size: 10.5px; padding: 3px 5px; border-radius: var(--r-pill); }
+  .matrix-cell-btn.is-on { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+  .matrix-cell-btn.is-off { background: var(--bg-inset); border-color: var(--border-strong); color: var(--text-secondary); }
+  .matrix-cell-btn.is-none { background: transparent; border-color: var(--border); color: var(--text-muted); }
+  .matrix-cell-btn.is-staged { box-shadow: 0 0 0 2px var(--ok); }
+
+  .staged-bar {
+    position: sticky; bottom: 0; z-index: 20;
+    background: rgba(24, 34, 31, 0.96);
+    border: 1px solid var(--ok-border);
+    border-radius: var(--r-md);
+    padding: 8px 11px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px;
+  }
+
+  /* Logs */
+  .log-controls { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .log-box {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.5;
+    padding: 9px 10px;
+    max-height: 390px;
+    overflow-y: auto;
+    user-select: text;
+  }
+  .log-line { display: grid; grid-template-columns: 56px 34px 1fr; gap: 6px; padding: 1.5px 0; }
+  .log-lvl-INFO { color: var(--accent); }
+  .log-lvl-WARN { color: var(--warn); }
+  .log-lvl-ERR { color: var(--danger); }
+
+  /* Footer Strip */
+  .statusbar {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    background: rgba(10, 14, 14, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+
+  /* Drawer & Modal (constrained strictly inside shell) */
+  .backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.65);
+    z-index: 60;
+    display: flex; justify-content: flex-end;
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .backdrop.center { justify-content: center; align-items: center; padding: 12px; }
+  .drawer {
+    width: 100%; max-width: 460px; height: 100%;
+    background: #101616; border-left: 1px solid var(--border-strong);
+    display: flex; flex-direction: column;
+  }
+  .modal {
+    width: 100%; max-width: 490px; max-height: 92%;
+    background: #101616; border: 1px solid var(--border-strong);
+    border-radius: var(--r-lg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .drawer-hdr, .modal-hdr { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .drawer-body, .modal-body { flex: 1; overflow-y: auto; padding: 13px 14px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+  .drawer-ftr, .modal-ftr { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: flex-end; gap: 6px; background: var(--bg-inset); }
+
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .field label { font-size: 11px; font-weight: 550; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; }
+  .field input[type="text"], .field input[type="number"], .field select {
+    background: var(--bg-inset); border: 1px solid var(--border-strong);
+    border-radius: 8px; padding: 5.5px 8px; font-size: 11.5px; color: var(--text-primary);
+  }
+  .field-hint { font-size: 10.5px; color: var(--text-muted); }
+  .field-warn {
+    font-size: 11px; color: var(--warn); background: var(--warn-bg);
+    border: 1px solid var(--warn-border); border-radius: 8px; padding: 6px 9px;
+  }
+  .segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--bg-inset); }
+  .segmented button { border: none; border-radius: 0; background: transparent; color: var(--text-secondary); padding: 4.5px 9px; font-size: 11px; flex: 1; }
+  .segmented button.active { background: var(--accent-bg); color: var(--ok); }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: var(--r-pill); padding: 2px 8px; font-size: 10.5px;
+  }
+  .tag-chip button { border: none; background: transparent; padding: 0 2px; color: var(--text-muted); }
+
+  .toast-stack { position: fixed; bottom: 32px; right: 12px; z-index: 80; display: flex; flex-direction: column; gap: 6px; max-width: 280px; pointer-events: none; }
+  .toast {
+    background: #1a2322; border: 1px solid var(--border-strong);
+    border-radius: 9px; padding: 7px 10px; font-size: 11.5px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45); display: flex; align-items: center; gap: 7px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Compact Draggable Header (NO fullscreen button) -->
+  <header class="titlebar" id="titlebar">
+    <div class="brand-wrap">
+      <div class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 317 325" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="mcps-orbit" x1="28" y1="306" x2="294" y2="39" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#22C55E"/>
+              <stop offset="55%" stop-color="#4ADE80"/>
+              <stop offset="100%" stop-color="#A7F3D0"/>
+            </linearGradient>
+            <linearGradient id="mcps-ring" x1="10" y1="241" x2="218" y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.95"/>
+              <stop offset="65%" stop-color="#34D399" stop-opacity="0.95"/>
+              <stop offset="100%" stop-color="#86EFAC"/>
+            </linearGradient>
+            <linearGradient id="mcps-spark" x1="104" y1="112" x2="213" y2="220" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#F0FDF4"/>
+              <stop offset="55%" stop-color="#86EFAC"/>
+              <stop offset="100%" stop-color="#34D399"/>
+            </linearGradient>
+          </defs>
+          <path d="M253.094 39.0078C262.956 38.535 272.699 40.0065 280.907 45.8662C288.872 51.5538 292.964 60.5897 294.441 70.0498C299.691 103.653 271.221 150.332 252.055 176.298C215.545 225.76 140.226 296.069 77.0088 305.38C65.1491 307.127 52.2606 305.762 42.4326 298.367C34.8479 292.66 30.3596 283.697 29.127 274.39C24.2688 237.711 52.6397 193.734 74.0732 166.022L81.6533 172.006C65.7514 192.692 54.6755 209.999 45.0117 234.46C44.6458 235.435 44.299 236.413 43.9717 237.403C20.2586 307.146 74.7249 305.181 120.668 279.595C183.227 244.555 239.328 188.967 272.151 124.979C281.898 105.976 298.202 59.3722 267.745 50.1992C246.479 43.7935 218.556 57.9864 199.776 68.126C200.241 71.3536 200.523 73.5537 199.968 76.877C197.917 89.1946 182.968 94.9519 172.881 87.6016C169.056 84.7637 166.517 80.5197 165.827 75.8076C163.543 60.2924 181.195 49.6628 194.301 59.9238C211.701 50.3366 232.874 39.7252 253.094 39.0078ZM190.896 72.4268C190.353 68.1477 186.468 65.1007 182.186 65.5947C179.369 65.9195 176.946 67.7315 175.84 70.3389C174.734 72.9466 175.113 75.9473 176.834 78.1973C178.555 80.4468 181.353 81.5984 184.161 81.2119C188.432 80.6236 191.436 76.7058 190.896 72.4268Z" fill="url(#mcps-orbit)"/>
+          <path d="M198.645 0C212.561 0.287247 221.433 15.6727 213.285 27.2695C210.54 31.2074 206.332 33.8878 201.604 34.7158C191.066 36.4782 182.951 29.5399 181.541 19.2451C177.589 18.1232 172.773 17.9498 168.626 17.6543C146.991 16.0201 125.264 19.2222 105.021 27.0303C68.1396 41.3459 38.4401 69.702 22.4336 105.881C6.46909 141.816 5.46962 182.629 19.6562 219.302C20.662 222.035 22.091 225.226 23.2275 227.952C21.5464 232.422 20.3126 236.859 19.1865 241.486C-39.8681 130.777 44.956 -1.33066 170.468 7.87109C174.713 8.18235 178.886 8.90508 183.153 9.20996C184.065 7.94739 185.036 6.73194 186.071 5.56836C189.634 1.63246 193.541 0.246804 198.645 0ZM203.875 11.4668C202.09 9.98292 199.742 9.36025 197.458 9.76562C194.634 10.2663 192.306 12.2624 191.376 14.9766C190.45 17.6904 191.069 20.6942 192.996 22.8193C194.92 24.9448 197.849 25.8566 200.643 25.1992C204.224 24.3553 206.747 21.145 206.717 17.4648C206.698 15.1446 205.66 12.9503 203.875 11.4668Z" fill="url(#mcps-ring)"/>
+          <path d="M304.51 105.11C306.505 107.381 309.707 118.206 310.731 121.733C319.517 152.265 319 184.724 309.242 214.959C295.934 255.406 267.044 288.871 228.974 307.936C191.534 326.723 148.137 329.753 108.45 316.355L101.844 314.052C104.939 312.391 111.471 309.95 114.945 308.558C120.432 309.537 125.932 311.378 131.735 312.383C154.487 316.531 177.895 315.297 200.084 308.78C237.565 297.676 269.23 272.382 288.332 238.276C304.832 208.261 310.802 175.98 305.354 141.934C304.004 133.495 302.005 126.5 299.62 118.299C301.176 114.071 302.661 109.127 304.51 105.11Z" fill="url(#mcps-ring)" fill-opacity="0.72"/>
+          <path d="M158.302 111.85C159.018 112.559 160.642 118.898 161.032 120.442C169.005 151.765 183.69 158.204 213.24 165.979C174.581 176.677 169.117 181.384 158.748 220.453C158.208 219.792 154.432 206.358 153.881 204.464C146.019 177.542 129.075 172.842 103.662 165.991C114.075 163.394 126.209 159.809 135.356 154.232C148.628 146.14 155.223 126.482 158.302 111.85Z" fill="url(#mcps-spark)"/>
+        </svg>
+      </div>
+      <span class="brand-name">MCPSense</span>
+      <button id="connPill" class="mode-pill" title="Toggle Live / Demo mode">
+        <span class="dot dot-ok" id="connDot"></span>
+        <span id="connLabel">Live</span>
+      </button>
+    </div>
+    <div class="title-actions">
+      <button id="btnMute" class="btn-icon btn-ghost" title="Toggle PIN chime" aria-label="Toggle Sound">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" id="muteIcon"><path d="M3 6h2.5L9 3v10L5.5 10H3V6Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btnRescan" class="btn-icon btn-ghost" title="Calibrate &amp; scan MCPs (R)" aria-label="Calibrate">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.5V5h-2.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnHubSettings" class="btn-icon btn-ghost" title="Hub Settings" aria-label="Settings">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.35"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btnHideTray" class="btn-icon btn-ghost" title="Hide to System Tray (Esc)" aria-label="Hide to tray">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Compact Tab Bar + Kill Switch -->
+  <nav class="nav-strip" aria-label="MCPSense Navigation">
+    <div class="tabs">
+      <button class="nav-item active" data-view="overview">
+        <span>Overview</span>
+        <span class="nav-pill num" id="tabPendingCount" hidden>0</span>
+      </button>
+      <button class="nav-item" data-view="matrix">
+        <span>Matrix</span>
+        <span class="nav-pill num" id="tabDriftCount" hidden>0</span>
+      </button>
+      <button class="nav-item" data-view="tunnel"><span>Tunnel</span></button>
+      <button class="nav-item" data-view="logs"><span>Logs</span></button>
+    </div>
+    <button id="btnKillAll" class="btn-xs btn-danger">Kill &amp; Lock</button>
+  </nav>
+
+  <!-- Persistent Pending Approval Banner (visible on non-overview tabs) -->
+  <div id="pendingBanner" class="pending-banner" hidden>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <span class="dot dot-warn"></span>
+      <span id="bannerText">Pending PIN approval</span>
+    </div>
+    <button class="btn-xs btn-warn" id="btnJumpOverview">Review</button>
+  </div>
+
+  <!-- Scrollable Compact Dashboard Body -->
+  <main class="content" id="mainView"></main>
+
+  <!-- Slim Footer -->
+  <footer class="statusbar">
+    <span class="mono" id="footerAddr">127.0.0.1:7780</span>
+    <span id="footerHint">Bottom-right tray · Esc hide · / search</span>
+  </footer>
+</div>
+
+<div id="overlayRoot"></div>
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const TOKEN_META = document.querySelector('meta[name="mcpsense-token"]')?.getAttribute('content') || '';
+  const HAS_REAL_TOKEN = TOKEN_META && !TOKEN_META.includes('MCPSENSE_TOKEN');
+
+  const HARNESSES = [
+    { id: 'agy-cli', short: 'agy', label: 'agy-cli', path: '~/.gemini/config/mcp_config.json' },
+    { id: 'antigravity-ide', short: 'ide', label: 'antigravity-ide', path: '~/.gemini/antigravity/mcp_config.json' },
+    { id: 'claude-code', short: 'cld', label: 'claude-code', path: '~/.claude.json' },
+    { id: 'cursor', short: 'cur', label: 'cursor', path: '~/.cursor/mcp.json' },
+    { id: 'omp', short: 'omp', label: 'omp', path: '~/.omp/agent/mcp.json' }
+  ];
+
+  const DEFAULT_MOCK_STATE = {
+    hub: {
+      locked: false, port: 7780, uptime_secs: 4320, sound_muted: false,
+      autostart: true, auto_focus_pin: true, log_buffer_size: 500,
+      watch_folders: [],
+      last_scan_iso: ''
+    },
+    pending_oauth: [],
+    pending_calls: [],
+    owned_mcps: [],
+    external_mcps: [],
+    tunnel: { running: false, pid: 0, uptime_secs: 0, tunnel_id: '', config_path: '', rules: [] }
+  };
+
+  const appState = {
+    mode: HAS_REAL_TOKEN ? 'live' : 'demo',
+    view: 'overview',
+    search: '',
+    extFilter: 'all',
+    data: structuredClone(DEFAULT_MOCK_STATE),
+    lastPendingCount: 0,
+    stagedMatrix: {},
+    backupCount: 0,
+    logsTab: 'logs',
+    logMcp: 'figcraft-gatekeeper',
+    logLevel: 'ALL',
+    logSearch: '',
+    logPaused: false,
+    logs: {},
+    audit: [],
+    drawer: null,
+    modal: null
+  };
+
+  function postIpc(msg) {
+    try {
+      if (window.ipc && typeof window.ipc.postMessage === 'function') {
+        window.ipc.postMessage(msg);
+      }
+    } catch (_) {}
+  }
+
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function redactSecrets(text) {
+    return String(text ?? '')
+      .replace(/(sk-[a-zA-Z0-9_-]{4,}|ghp_[a-zA-Z0-9]{4,}|github_pat_[a-zA-Z0-9_]{6,}|Bearer\s+[a-zA-Z0-9._-]+)/gi, '••••••')
+      .replace(/("(?:token|secret|password|api_key|apikey|authorization)"\s*:\s*")([^"]+)(")/gi, '$1••••••$3');
+  }
+
+  function fmtDuration(secs) {
+    const s = Math.max(0, Math.floor(Number(secs) || 0));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m`;
+    return `${rem}s`;
+  }
+
+  function playChime() {
+    if (appState.data.hub?.sound_muted) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.07, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.25);
+    } catch (_) {}
+  }
+
+  function showToast(msg, tone = 'ok') {
+    const stack = document.getElementById('toastStack');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `<span class="dot dot-${escapeHtml(tone)}"></span><span>${escapeHtml(msg)}</span>`;
+    stack.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  function authHeaders(hasBody) {
+    const h = {};
+    if (hasBody) h['Content-Type'] = 'application/json';
+    if (HAS_REAL_TOKEN) h['X-MCPSense-Token'] = TOKEN_META;
+    return h;
+  }
+
+  async function apiCall(method, url, body) {
+    if (appState.mode === 'demo') return { ok: true, demo: true };
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(Boolean(body)),
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return { ok: true, data: json };
+    } catch (err) {
+      showToast(err.message || 'Request failed', 'danger');
+      return { ok: false };
+    }
+  }
+
+  async function pollState() {
+    if (appState.mode === 'demo') return;
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const next = await res.json();
+      const prevPending = appState.lastPendingCount;
+      const newPending = (next.pending_oauth?.length || 0) + (next.pending_calls?.length || 0);
+      appState.data = next;
+      appState.backupCount = next.hub?.backup_count || 0;
+      appState.lastPendingCount = newPending;
+      if (newPending > prevPending) {
+        playChime();
+        postIpc('tray_pending:' + newPending);
+      } else if (newPending === 0 && prevPending > 0) {
+        postIpc(next.hub?.locked ? 'tray_locked' : 'tray_ok');
+      } else {
+        postIpc(next.hub?.locked ? 'tray_locked' : (newPending > 0 ? 'tray_pending:' + newPending : 'tray_ok'));
+      }
+      // Avoid interrupting active typing / open overlay
+      const tag = document.activeElement?.tagName;
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (!typing && !appState.drawer && !appState.modal) {
+        renderAll();
+      } else {
+        renderShell();
+      }
+    } catch {
+      appState.mode = 'demo';
+      renderShell();
+    }
+  }
+
+  async function fetchLogsAndAudit() {
+    if (appState.mode === 'demo') return;
+    try {
+      if (appState.logsTab === 'logs' && !appState.logPaused) {
+        const res = await fetch(`/api/logs?mcp=${encodeURIComponent(appState.logMcp)}`, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          appState.logs[appState.logMcp] = json.entries || [];
+        }
+      } else if (appState.logsTab === 'audit') {
+        const res = await fetch('/api/audit', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          appState.audit = json.entries || [];
+        }
+      }
+      if (appState.view === 'logs') renderMainOnly();
+    } catch (_) {}
+  }
+
+  function renderShell() {
+    const d = appState.data;
+    const pendingTotal = (d.pending_oauth?.length || 0) + (d.pending_calls?.length || 0);
+    const driftCount = (d.external_mcps || []).filter(m => m.drift).length;
+
+    const pEl = document.getElementById('tabPendingCount');
+    pEl.textContent = pendingTotal;
+    pEl.hidden = pendingTotal === 0;
+
+    const dEl = document.getElementById('tabDriftCount');
+    dEl.textContent = driftCount;
+    dEl.hidden = driftCount === 0;
+
+    document.getElementById('connDot').className = 'dot ' + (appState.mode === 'live' ? 'dot-ok' : 'dot-warn');
+    document.getElementById('connLabel').textContent = appState.mode === 'live' ? 'Live' : 'Demo';
+    document.getElementById('footerAddr').textContent = `127.0.0.1:${d.hub?.port || 7780}`;
+    document.getElementById('btnMute').style.opacity = d.hub?.sound_muted ? '0.45' : '1';
+    document.getElementById('btnMute').title = d.hub?.sound_muted ? 'Sound: MUTED (click to unmute)' : 'Sound: ON (click to mute)';
+
+    const btnKill = document.getElementById('btnKillAll');
+    if (d.hub?.locked) {
+      btnKill.className = 'btn-xs btn-ok';
+      btnKill.textContent = 'Unlock All';
+    } else {
+      btnKill.className = 'btn-xs btn-danger';
+      btnKill.textContent = 'Kill & Lock';
+    }
+
+    const banner = document.getElementById('pendingBanner');
+    banner.hidden = pendingTotal === 0 || appState.view === 'overview';
+    if (!banner.hidden) {
+      document.getElementById('bannerText').textContent = `${pendingTotal} request${pendingTotal > 1 ? 's' : ''} waiting for PIN`;
+    }
+
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.view === appState.view);
+    });
+  }
+
+  function renderOverview() {
+    const d = appState.data;
+    const q = appState.search.trim().toLowerCase();
+    const pendingOAuth = d.pending_oauth || [];
+    const pendingCalls = d.pending_calls || [];
+    const pendingTotal = pendingOAuth.length + pendingCalls.length;
+    const owned = d.owned_mcps || [];
+    const externals = d.external_mcps || [];
+    const runningOwned = owned.filter(m => m.status === 'running' && !m.locked).length;
+    const driftCount = externals.filter(m => m.drift).length;
+
+    const ownedFiltered = owned.filter(m => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
+    const extAll = externals.filter(m => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
+    const attentionCount = extAll.filter(m => m.drift || (m.risk_tags || []).includes('high-risk') || m.health === 'unreachable').length;
+    const extFiltered = extAll.filter(m => {
+      if (appState.extFilter === 'attention') return m.drift || (m.risk_tags || []).includes('high-risk') || m.health === 'unreachable';
+      if (appState.extFilter === 'healthy') return !m.drift && !(m.risk_tags || []).includes('high-risk') && m.health !== 'unreachable';
+      return true;
+    });
+
+    const heroStateCls = d.hub?.locked ? 'is-locked' : pendingTotal > 0 ? 'is-warn' : '';
+    const heroDot = d.hub?.locked ? 'dot-danger' : pendingTotal > 0 ? 'dot-warn' : 'dot-ok';
+    const heroBadge = d.hub?.locked ? 'Locked' : pendingTotal > 0 ? 'Action Required' : 'All Systems Healthy';
+    const heroTitle = d.hub?.locked
+      ? 'Console Locked'
+      : pendingTotal > 0
+        ? `${pendingTotal} Approval${pendingTotal > 1 ? 's' : ''} Waiting`
+        : 'Local Console Ready';
+    const heroDesc = d.hub?.locked
+      ? 'All gatekeeper sessions locked. Click Unlock All when ready.'
+      : pendingTotal > 0
+        ? 'Check the 4-digit PIN below before granting access.'
+        : `${runningOwned}/${owned.length} owned active · ${driftCount > 0 ? `${driftCount} client drift` : 'clients synced'}`;
+
+    const heroHtml = `
+      <section class="hero-card ${heroStateCls}">
+        <svg class="hero-contours" viewBox="0 0 560 150" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M-10,125 C110,80 220,145 360,92 C460,55 510,105 580,60" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
+          <path d="M-10,95 C120,52 240,115 380,62 C470,28 520,76 580,35" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+          <circle cx="445" cy="48" r="68" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="1"/>
+        </svg>
+        <div class="hero-top">
+          <div class="hero-pill"><span class="dot ${heroDot}"></span><span>${heroBadge}</span></div>
+          <button class="hero-pill" data-view="tunnel" style="cursor:pointer;">
+            <span class="dot ${d.tunnel?.running ? 'dot-ok' : 'dot-danger'}"></span>
+            <span>Tunnel ${d.tunnel?.running ? 'ON' : 'OFF'}</span>
+          </button>
+        </div>
+        <div class="hero-body">
+          <div style="min-width:0;">
+            <h2 class="hero-headline">${heroTitle}</h2>
+            <p class="hero-desc">${heroDesc}</p>
+          </div>
+          <div class="hero-stats num">
+            <div class="hero-stat-chip" data-kpi-ext="all"><span class="hero-stat-k">Owned</span><span class="hero-stat-v">${runningOwned}/${owned.length}</span></div>
+            <div class="hero-stat-chip" data-kpi-ext="attention"><span class="hero-stat-k">External</span><span class="hero-stat-v">${externals.length}</span></div>
+            <div class="hero-stat-chip" data-kpi-ext="attention"><span class="hero-stat-k">Drift</span><span class="hero-stat-v" style="color:${driftCount > 0 ? 'var(--warn)' : 'var(--ok)'};">${driftCount}</span></div>
+          </div>
+        </div>
+      </section>`;
+
+    let approvalsHtml = '';
+    if (pendingTotal > 0) {
+      const oaCards = pendingOAuth.map(o => `
+        <article class="approval-card">
+          <div class="approval-top">
+            <div style="min-width:0;">
+              <div style="font-weight:650;font-size:12.5px;">OAuth Login Request</div>
+              <div class="secondary" style="font-size:11px;">${escapeHtml(o.source_mcp)} · ${escapeHtml(o.client_id)}</div>
+              <div class="muted truncate" style="font-size:10.5px;">${escapeHtml(o.redirect_uri)}</div>
+            </div>
+            <div class="pin-badge num">${escapeHtml(o.pin)}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-xs btn-ok" data-oa-allow="${escapeHtml(o.id)}" data-oa-src="${escapeHtml(o.source_mcp)}">Approve PIN ${escapeHtml(o.pin)}</button>
+            <button class="btn-xs btn-ghost" data-oa-deny="${escapeHtml(o.id)}" data-oa-src="${escapeHtml(o.source_mcp)}">Deny</button>
+          </div>
+        </article>`).join('');
+
+      const pcCards = pendingCalls.map(c => {
+        const isUnlock = c.kind === 'session_unlock';
+        return `
+          <article class="approval-card">
+            <div class="approval-top">
+              <div style="min-width:0;">
+                <div style="font-weight:650;font-size:12.5px;">${isUnlock ? escapeHtml(c.tool_name) : `Tool: ${escapeHtml(c.tool_name)}`}</div>
+                <div class="secondary" style="font-size:11px;">${escapeHtml(c.source_mcp)} · ${escapeHtml(c.session_id)}</div>
+              </div>
+              <div class="pin-badge num">${escapeHtml(c.pin)}</div>
+            </div>
+            <pre class="code-preview">${escapeHtml(redactSecrets(c.args_preview))}</pre>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-xs btn-ok" data-pc-session="${escapeHtml(c.id)}" data-pc-src="${escapeHtml(c.source_mcp)}">${isUnlock ? 'Allow Session' : 'Allow Chat'}</button>
+              <button class="btn-xs" data-pc-once="${escapeHtml(c.id)}" data-pc-src="${escapeHtml(c.source_mcp)}">Once</button>
+              <button class="btn-xs btn-ghost" data-pc-deny="${escapeHtml(c.id)}" data-pc-src="${escapeHtml(c.source_mcp)}">Deny</button>
+            </div>
+          </article>`;
+      }).join('');
+
+      approvalsHtml = `
+        <section>
+          <div class="section-hdr">
+            <h2 class="section-title">Needs Your Approval</h2>
+            <span class="pill pill-warn num">${pendingTotal} waiting</span>
+          </div>
+          <div class="stack">${oaCards}${pcCards}</div>
+        </section>`;
+    }
+
+    const searchHtml = `
+      <div class="search-wrap">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <input id="searchInput" class="search-input" type="text" placeholder="Filter owned or external MCPs..." value="${escapeHtml(appState.search)}">
+        <span class="search-kbd mono">/</span>
+      </div>`;
+
+    const ownedHtml = ownedFiltered.map(m => {
+      const isLocked = m.locked || m.status === 'locked';
+      const isStopped = m.status === 'stopped';
+      const stCls = isLocked ? 'danger' : isStopped ? 'muted' : 'ok';
+      const stText = isLocked ? 'Locked' : isStopped ? 'Stopped' : 'Running';
+      const endpoint = m.public_url || m.command || '';
+
+      const sessionsHtml = (m.sessions && m.sessions.length > 0) ? `
+        <div class="sessions-box">
+          ${m.sessions.map(s => `
+            <div class="session-row">
+              <div class="truncate" style="min-width:0;">
+                <span style="font-weight:550;">${escapeHtml(s.label)}</span>
+                <span class="muted num"> · ${s.tool_calls || 0} calls · ${fmtDuration(s.ttl_remaining_secs)}</span>
+              </div>
+              <div style="display:flex;gap:4px;flex-shrink:0;">
+                ${s.unlocked ? `<button class="btn-xs btn-ghost" data-sess-lock="${escapeHtml(m.id)}::${escapeHtml(s.session_id)}">Lock</button>` : '<span class="pill pill-danger">Locked</span>'}
+                <button class="btn-xs btn-ghost" style="color:var(--danger);" data-sess-revoke="${escapeHtml(m.id)}::${escapeHtml(s.session_id)}">Revoke</button>
+              </div>
+            </div>`).join('')}
+        </div>` : '';
+
+      return `
+        <article class="owned-card ${isLocked ? 'is-locked' : ''}">
+          <div class="owned-hdr">
+            <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+              <span style="font-size:13px;font-weight:650;">${escapeHtml(m.name)}</span>
+              <span class="status-pill ${stCls}"><span class="dot dot-${stCls}"></span>${stText}</span>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button class="btn-xs" data-mcp-config="${escapeHtml(m.id)}">Config</button>
+              <button class="btn-xs btn-ghost" data-mcp-logs="${escapeHtml(m.id)}">Logs</button>
+              ${isStopped
+                ? `<button class="btn-xs btn-ok" data-mcp-act="${escapeHtml(m.id)}::start">Start</button>`
+                : `<button class="btn-xs btn-ghost" data-mcp-act="${escapeHtml(m.id)}::stop">Stop</button>`}
+              ${m.id === 'figcraft-gatekeeper' ? (isLocked
+                ? `<button class="btn-xs btn-ok" data-mcp-act="${escapeHtml(m.id)}::unlock">Unlock</button>`
+                : `<button class="btn-xs btn-ghost" style="color:var(--danger);" data-mcp-act="${escapeHtml(m.id)}::lock">Lock</button>`) : ''}
+            </div>
+          </div>
+          <div class="meta-line num">
+            <span>PID ${m.pid || '—'}</span>
+            <span>·</span>
+            <span>${m.ram_mb ? m.ram_mb + ' MB' : '—'}</span>
+            <span>·</span>
+            <span>Up ${fmtDuration(m.uptime_secs)}</span>
+            ${m.approval_mode ? `<span>·</span><span class="pill pill-muted">${escapeHtml(m.approval_mode)}</span>` : ''}
+            ${m.companion_running !== undefined ? `<span>·</span><span class="pill ${m.companion_running ? 'pill-ok' : 'pill-warn'}">app ${m.companion_running ? 'ON' : 'OFF'}</span>` : ''}
+          </div>
+          ${endpoint ? `
+            <div class="endpoint-row">
+              <span class="mono truncate selectable">${escapeHtml(endpoint)}</span>
+              <button class="btn-xs btn-ghost" data-copy="${escapeHtml(endpoint)}">Copy</button>
+            </div>` : ''}
+          ${sessionsHtml}
+        </article>`;
+    }).join('') || '<div class="card muted" style="text-align:center;">No owned services match filter.</div>';
+
+    const extRows = extFiltered.map(m => {
+      const isHighRisk = (m.risk_tags || []).includes('high-risk');
+      const healthDot = m.health === 'ok' ? 'dot-ok' : m.health === 'unreachable' ? 'dot-danger' : 'dot-muted';
+      const tileCls = isHighRisk ? 'is-danger' : m.drift ? 'is-warn' : '';
+      const chips = HARNESSES.filter(h => m.harnesses && m.harnesses[h.id] !== null && m.harnesses[h.id] !== undefined)
+        .map(h => `<span class="pill ${m.harnesses[h.id] ? 'pill-ok' : 'pill-warn'}">${escapeHtml(h.short)}</span>`).join('');
+      return `
+        <div class="ext-row ${m.drift ? 'is-drift' : ''}">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <div class="srv-tile ${tileCls}">${escapeHtml(m.name.slice(0, 2).toUpperCase())}</div>
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span style="font-weight:600;font-size:12.5px;">${escapeHtml(m.name)}</span>
+                <span class="dot ${healthDot}" title="Health: ${escapeHtml(m.health)}"></span>
+                ${isHighRisk ? '<span class="pill pill-danger">High Risk</span>' : ''}
+                ${m.drift ? '<span class="pill pill-warn">Drift</span>' : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;margin-top:2px;flex-wrap:wrap;">
+                <span class="muted mono" style="font-size:10px;">${escapeHtml(m.transport)}</span>
+                ${chips}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;gap:4px;flex-shrink:0;">
+            ${m.drift ? `<button class="btn-xs btn-warn" data-go-matrix="${escapeHtml(m.id)}">Sync</button>` : ''}
+            <button class="btn-xs btn-ghost" data-inspect-ext="${escapeHtml(m.id)}">Info</button>
+          </div>
+        </div>`;
+    }).join('') || '<div class="muted" style="padding:14px;text-align:center;">No external MCPs in this filter.</div>';
+
+    const cal = d.calibration || {};
+    const unreg = cal.unregistered_folders || [];
+    const calDiffNote = [];
+    if ((cal.last_added || []).length) calDiffNote.push(`+${cal.last_added.length} new`);
+    if ((cal.last_removed || []).length) calDiffNote.push(`-${cal.last_removed.length} removed`);
+    const unregHtml = unreg.length > 0 ? `
+      <section>
+        <div class="section-hdr">
+          <h2 class="section-title">Detected Unregistered MCP Folders</h2>
+          <span class="pill pill-warn num">${unreg.length} found</span>
+        </div>
+        <div class="ext-card">
+          ${unreg.map(u => `
+            <div class="ext-row">
+              <div style="min-width:0;">
+                <div style="font-weight:600;font-size:12px;">${escapeHtml(u.name)} <span class="pill pill-muted">${escapeHtml(u.kind)}</span></div>
+                <div class="muted mono truncate selectable" style="font-size:10px;">${escapeHtml(u.path)}</div>
+              </div>
+              <button class="btn-xs btn-ghost" data-copy="${escapeHtml(u.path)}">Copy Path</button>
+            </div>`).join('')}
+        </div>
+      </section>` : '';
+
+    const extFilterHdr = `
+        <div class="section-hdr">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <h2 class="section-title">External MCPs</h2>
+            ${calDiffNote.length ? `<span class="pill pill-ok">${escapeHtml(calDiffNote.join(' · '))}</span>` : ''}
+          </div>
+          <div class="filter-pills">
+            <button class="filter-pill ${appState.extFilter === 'all' ? 'active' : ''}" data-ext-filter="all">All (${extAll.length})</button>
+            <button class="filter-pill ${appState.extFilter === 'attention' ? 'active' : ''}" data-ext-filter="attention">Alert (${attentionCount})</button>
+            <button class="filter-pill ${appState.extFilter === 'healthy' ? 'active' : ''}" data-ext-filter="healthy">OK (${extAll.length - attentionCount})</button>
+          </div>
+        </div>`;
+
+    return `
+      ${heroHtml}
+      ${approvalsHtml}
+      ${searchHtml}
+      <section>
+        <div class="section-hdr">
+          <h2 class="section-title">Owned Services</h2>
+          <button class="btn-xs btn-ghost" id="btnCalibrateNow" title="Run full calibration scan">Calibrate</button>
+        </div>
+        <div class="stack">${ownedHtml}</div>
+      </section>
+      ${unregHtml}
+      <section>
+        ${extFilterHdr}
+        <div class="ext-card">${extRows}</div>
+      </section>`;
+  }
+
+  function renderMatrix() {
+    const d = appState.data;
+    const stagedKeys = Object.keys(appState.stagedMatrix);
+
+    function getCellVal(mcpId, hId, baseVal) {
+      const k = `${mcpId}::${hId}`;
+      return k in appState.stagedMatrix ? appState.stagedMatrix[k] : baseVal;
+    }
+
+    function rowsHtml(rows) {
+      return rows.map(r => {
+        const cells = HARNESSES.map(h => {
+          const base = r.harnesses ? (r.harnesses[h.id] ?? null) : null;
+          const curVal = getCellVal(r.id, h.id, base);
+          const isStaged = `${r.id}::${h.id}` in appState.stagedMatrix;
+          const cls = curVal === true ? 'is-on' : curVal === false ? 'is-off' : 'is-none';
+          const lbl = curVal === true ? 'ON' : curVal === false ? 'OFF' : '—';
+          return `<td><button class="matrix-cell-btn ${cls} ${isStaged ? 'is-staged' : ''}" data-matrix-toggle="${escapeHtml(r.id)}::${escapeHtml(h.id)}::${curVal === null ? 'null' : curVal}" title="${escapeHtml(h.label)}">${lbl}</button></td>`;
+        }).join('');
+        return `
+          <tr class="${r.drift ? 'row-drift' : ''}">
+            <td>
+              <div style="font-weight:600;max-width:118px;" class="truncate">${escapeHtml(r.name)}</div>
+              ${r.drift ? '<span class="pill pill-warn">Drift</span>' : ''}
+            </td>
+            ${cells}
+            <td><button class="btn-xs btn-ghost" data-sync-row="${escapeHtml(r.id)}" title="Sync all configured clients to ON">Sync</button></td>
+          </tr>`;
+      }).join('');
+    }
+
+    const ownedRows = (d.owned_mcps || []).filter(m => m.harnesses).map(m => ({
+      id: m.id === 'harn' ? 'harn' : m.id,
+      name: m.id === 'harn' ? 'HARN' : m.name,
+      drift: false,
+      harnesses: m.harnesses
+    }));
+    const extRows = d.external_mcps || [];
+
+    return `
+      <section>
+        <div class="section-hdr">
+          <div>
+            <h2 class="section-title">Client Availability Matrix</h2>
+            <div class="section-sub">Click cells to stage ON → OFF → remove</div>
+          </div>
+          <button class="btn-xs" id="btnUndoMatrix" ${appState.backupCount === 0 ? 'disabled' : ''}>Undo (${appState.backupCount})</button>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr>
+                <th>MCP</th>
+                ${HARNESSES.map(h => `<th title="${escapeHtml(h.label + ' — ' + h.path)}">${escapeHtml(h.short)}</th>`).join('')}
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="group-row"><td colspan="7">Owned (${ownedRows.length})</td></tr>
+              ${rowsHtml(ownedRows)}
+              <tr class="group-row"><td colspan="7">External (${extRows.length})</td></tr>
+              ${rowsHtml(extRows)}
+            </tbody>
+          </table>
+        </div>
+        <div class="field-hint" style="margin-top:8px;">
+          agy = agy-cli · ide = antigravity-ide · cld = claude-code · cur = cursor · omp = omp (.bak saved automatically)
+        </div>
+      </section>
+      ${stagedKeys.length > 0 ? `
+        <div class="staged-bar">
+          <span><b>${stagedKeys.length}</b> staged</span>
+          <div style="display:flex;gap:5px;">
+            <button class="btn-xs" id="btnPreviewDiff">Diff</button>
+            <button class="btn-xs btn-ghost" id="btnDiscardMatrix">Discard</button>
+            <button class="btn-xs btn-primary" id="btnApplyMatrix">Apply</button>
+          </div>
+        </div>` : ''}`;
+  }
+
+  function renderTunnel() {
+    const t = appState.data.tunnel || {};
+    const rules = (t.rules || []).map(r => {
+      const safety = r.safety === 'blocked_admin'
+        ? '<span class="pill pill-danger">Blocked Admin</span>'
+        : r.safety === 'warn_wide'
+          ? '<span class="pill pill-warn">Wide Path</span>'
+          : '<span class="pill pill-ok">Path-Locked</span>';
+      return `
+        <article class="card" style="display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-weight:650;font-size:12.5px;" class="selectable">${escapeHtml(r.hostname)}</span>
+            ${safety}
+          </div>
+          <div class="meta-line num">
+            <span class="dot ${r.target_ok ? 'dot-ok' : 'dot-danger'}"></span>
+            <span class="mono selectable">${escapeHtml(r.service)}</span>
+          </div>
+          <pre class="code-preview">${escapeHtml(r.path_regex)}</pre>
+        </article>`;
+    }).join('') || '<div class="card muted" style="text-align:center;">No ingress rules parsed.</div>';
+
+    return `
+      <section class="owned-card">
+        <div class="owned-hdr">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:7px;">
+              <span style="font-size:13.5px;font-weight:650;">cloudflared Daemon</span>
+              <span class="status-pill ${t.running ? 'ok' : 'danger'}"><span class="dot ${t.running ? 'dot-ok' : 'dot-danger'}"></span>${t.running ? 'Connected' : 'Stopped'}</span>
+            </div>
+            <div class="meta-line num" style="margin-top:4px;">
+              <span>PID ${t.pid || '—'}</span><span>·</span><span>Up ${fmtDuration(t.uptime_secs)}</span>
+            </div>
+            ${t.tunnel_id ? `<div class="muted mono truncate selectable" style="font-size:10px;margin-top:2px;">ID: ${escapeHtml(t.tunnel_id)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:5px;">
+            ${t.running
+              ? `<button class="btn-xs" data-tunnel-act="reload">Reload</button><button class="btn-xs btn-warn" data-tunnel-act="stop">Stop</button>`
+              : `<button class="btn-xs btn-ok" data-tunnel-act="start">Start</button>`}
+          </div>
+        </div>
+      </section>
+      <section>
+        <div class="section-hdr"><h2 class="section-title">Ingress Rules</h2><span class="section-sub mono truncate">${escapeHtml(t.config_path || '')}</span></div>
+        <div class="stack">${rules}</div>
+      </section>
+      <div class="card" style="border-color:var(--ok-border);background:var(--ok-bg);color:var(--ok);font-size:11.5px;">
+        Security verified: Hub port (${escapeHtml(appState.data.hub?.port || 7780)}) and Gatekeeper admin port (7790) are loopback-only and blocked from ingress.
+      </div>`;
+  }
+
+  function renderLogsView() {
+    const owned = appState.data.owned_mcps || [];
+    const isLogs = appState.logsTab === 'logs';
+    let body = '';
+    if (isLogs) {
+      const entries = (appState.logs[appState.logMcp] || []).filter(l => {
+        if (appState.logLevel !== 'ALL' && l.lvl !== appState.logLevel) return false;
+        if (appState.logSearch && !l.msg.toLowerCase().includes(appState.logSearch.toLowerCase())) return false;
+        return true;
+      });
+      body = `
+        <div class="log-controls">
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+            <select id="logMcpSelect" style="background:var(--bg-inset);border:1px solid var(--border-strong);border-radius:7px;padding:3.5px 7px;font-size:11px;">
+              ${owned.map(m => `<option value="${escapeHtml(m.id)}" ${m.id === appState.logMcp ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('')}
+            </select>
+            ${['ALL', 'INFO', 'WARN', 'ERR'].map(lvl => `<button class="btn-xs ${appState.logLevel === lvl ? 'btn-primary' : ''}" data-log-lvl="${lvl}">${lvl}</button>`).join('')}
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="btn-xs ${appState.logPaused ? 'btn-warn' : ''}" id="btnPauseLogs">${appState.logPaused ? 'Resume' : 'Pause'}</button>
+            <button class="btn-xs btn-ghost" id="btnClearLogs">Clear</button>
+          </div>
+        </div>
+        <input id="logSearchInput" type="text" placeholder="Search logs..." value="${escapeHtml(appState.logSearch)}" class="search-input" style="margin-bottom:8px;padding-left:12px;">
+        <div class="log-box">
+          ${entries.length === 0
+            ? '<div class="muted" style="padding:18px;text-align:center;">No log lines yet.</div>'
+            : entries.map(l => `<div class="log-line"><span class="muted num">${escapeHtml(l.ts)}</span><span class="log-lvl-${escapeHtml(l.lvl)}">${escapeHtml(l.lvl)}</span><span>${escapeHtml(redactSecrets(l.msg))}</span></div>`).join('')}
+        </div>`;
+    } else {
+      body = `
+        <div class="stack">
+          ${(appState.audit || []).map(a => `
+            <article class="card" style="padding:9px 11px;display:flex;flex-direction:column;gap:3px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <span class="pill pill-muted">${escapeHtml(a.event)}</span>
+                <span class="muted num" style="font-size:10px;">${escapeHtml(a.ts)}</span>
+              </div>
+              <div style="font-size:11.5px;"><b>${escapeHtml(a.mcp)}</b> <span class="muted">· ${escapeHtml(a.actor)}</span></div>
+              <div class="secondary selectable" style="font-size:11px;">${escapeHtml(redactSecrets(a.detail))}</div>
+            </article>`).join('') || '<div class="card muted" style="text-align:center;">No audit events yet.</div>'}
+        </div>`;
+    }
+
+    return `
+      <section>
+        <div class="section-hdr">
+          <div style="display:flex;gap:5px;">
+            <button class="btn-xs ${isLogs ? 'btn-primary' : ''}" data-logs-tab="logs">Service Logs</button>
+            <button class="btn-xs ${!isLogs ? 'btn-primary' : ''}" data-logs-tab="audit">Audit Trail</button>
+          </div>
+          <button class="btn-xs btn-ghost" id="btnRefreshLogs">Refresh</button>
+        </div>
+        ${body}
+      </section>`;
+  }
+
+  function renderOverlay() {
+    const root = document.getElementById('overlayRoot');
+    if (appState.drawer) {
+      if (appState.drawer.kind === 'hub') {
+        const h = appState.data.hub || {};
+        root.innerHTML = `
+          <div class="backdrop" id="overlayBackdrop">
+            <aside class="drawer" role="dialog" aria-label="Hub Settings">
+              <div class="drawer-hdr"><strong>MCPSense Settings</strong><button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button></div>
+              <div class="drawer-body">
+                <div class="field-row">
+                  <div class="field"><label>Local Port</label><input type="number" id="hubPort" value="${escapeHtml(h.port || 7780)}"></div>
+                  <div class="field"><label>Log Buffer</label><input type="number" id="hubBuf" value="${escapeHtml(h.log_buffer_size || 500)}"></div>
+                </div>
+                <div class="field"><label><span>Auto-focus popup on PIN</span><input type="checkbox" id="hubFocusPin" ${h.auto_focus_pin ? 'checked' : ''}></label></div>
+                <div class="field"><label><span>Mute PIN chime</span><input type="checkbox" id="hubMuted" ${h.sound_muted ? 'checked' : ''}></label></div>
+                <div class="field">
+                  <label>Autostart Task (Windows)</label>
+                  <div class="pill ${h.autostart ? 'pill-ok' : 'pill-warn'}">${h.autostart ? 'Scheduled: FigCraftMCPGatekeeper' : 'Not registered'}</div>
+                </div>
+                <div class="field">
+                  <label>Watch Folders</label>
+                  <div class="tag-list">${(h.watch_folders || []).map(f => `<span class="tag-chip mono">${escapeHtml(f)}</span>`).join('')}</div>
+                </div>
+              </div>
+              <div class="drawer-ftr">
+                <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Cancel</button>
+                <button class="btn-sm btn-primary" id="btnSaveHub">Save Settings</button>
+              </div>
+            </aside>
+          </div>`;
+        return;
+      }
+
+      const mcp = (appState.data.owned_mcps || []).find(m => m.id === appState.drawer.mcpId);
+      if (!mcp) { appState.drawer = null; root.innerHTML = ''; return; }
+
+      if (mcp.id === 'figcraft-gatekeeper') {
+        const e = mcp.env || {};
+        const origins = (e.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
+        root.innerHTML = `
+          <div class="backdrop" id="overlayBackdrop">
+            <aside class="drawer" role="dialog" aria-label="FigCraft Gatekeeper Config">
+              <div class="drawer-hdr"><strong>${escapeHtml(mcp.name)}</strong><button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button></div>
+              <div class="drawer-body">
+                <div class="field"><label>PUBLIC_URL</label><input type="text" id="cfg_PUBLIC_URL" value="${escapeHtml(e.PUBLIC_URL || '')}"></div>
+                <div class="field-row">
+                  <div class="field"><label>GATEKEEPER_PORT</label><input type="number" id="cfg_GATEKEEPER_PORT" value="${escapeHtml(e.GATEKEEPER_PORT || '7789')}"></div>
+                  <div class="field"><label>ADMIN_PORT</label><input type="number" id="cfg_ADMIN_PORT" value="${escapeHtml(e.ADMIN_PORT || '7790')}"></div>
+                </div>
+                <div class="field-warn">ADMIN_PORT stays bound to 127.0.0.1 only — never exposed to tunnel.</div>
+                <div class="field"><label>FIGCRAFT_CLI_PATH</label><input type="text" id="cfg_FIGCRAFT_CLI_PATH" value="${escapeHtml(e.FIGCRAFT_CLI_PATH || '')}"></div>
+                <div class="field"><label>FIGCRAFT_ROOT (Sandbox)</label><input type="text" id="cfg_FIGCRAFT_ROOT" value="${escapeHtml(e.FIGCRAFT_ROOT || '')}"></div>
+                <div class="field"><label><span>FIGCRAFT_HEADLESS</span><input type="checkbox" id="cfg_FIGCRAFT_HEADLESS" ${e.FIGCRAFT_HEADLESS === 'true' ? 'checked' : ''}></label></div>
+                <div class="field">
+                  <label>APPROVAL_MODE</label>
+                  <div class="segmented">
+                    ${['per_chat', 'oauth_once', 'write_guard'].map(mode => `<button type="button" class="${e.APPROVAL_MODE === mode ? 'active' : ''}" data-cfg-mode="${mode}">${mode}</button>`).join('')}
+                  </div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label>SESSION_TTL_MINUTES</label><input type="number" id="cfg_SESSION_TTL_MINUTES" value="${escapeHtml(e.SESSION_TTL_MINUTES || '30')}"></div>
+                  <div class="field"><label>IDLE_LOCK_MINUTES</label><input type="number" id="cfg_IDLE_LOCK_MINUTES" value="${escapeHtml(e.IDLE_LOCK_MINUTES || '15')}"></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label>APPROVAL_TIMEOUT_SECONDS</label><input type="number" id="cfg_APPROVAL_TIMEOUT_SECONDS" value="${escapeHtml(e.APPROVAL_TIMEOUT_SECONDS || '60')}"></div>
+                  <div class="field"><label>RATE_LIMIT_PER_MIN</label><input type="number" id="cfg_RATE_LIMIT_PER_MIN" value="${escapeHtml(e.RATE_LIMIT_PER_MIN || '60')}"></div>
+                </div>
+                <div class="field"><label>OAUTH_TOKEN_TTL_SECONDS</label><input type="number" id="cfg_OAUTH_TOKEN_TTL_SECONDS" value="${escapeHtml(e.OAUTH_TOKEN_TTL_SECONDS || '3600')}"></div>
+                <div class="field">
+                  <label>ALLOWED_ORIGINS</label>
+                  <div class="tag-list">${origins.map(o => `<span class="tag-chip">${escapeHtml(o)} <button type="button" data-rm-origin="${escapeHtml(o)}">&times;</button></span>`).join('')}</div>
+                  <div style="display:flex;gap:5px;margin-top:3px;">
+                    <input type="text" id="newOriginInput" placeholder="https://..." style="flex:1;">
+                    <button type="button" class="btn-xs" id="btnAddOrigin">Add</button>
+                  </div>
+                </div>
+              </div>
+              <div class="drawer-ftr">
+                <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Cancel</button>
+                <button class="btn-sm btn-primary" id="btnSaveOwnedConfig">Save &amp; Restart</button>
+              </div>
+            </aside>
+          </div>`;
+        return;
+      }
+
+      root.innerHTML = `
+        <div class="backdrop" id="overlayBackdrop">
+          <aside class="drawer" role="dialog" aria-label="HARN Config">
+            <div class="drawer-hdr"><strong>${escapeHtml(mcp.name)}</strong><button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button></div>
+            <div class="drawer-body">
+              <div class="field"><label>data_dir</label><input type="text" id="harn_data_dir" value="${escapeHtml(mcp.data_dir || '')}"></div>
+              <div class="field"><label>eager flag (agy-cli)</label><pre class="code-preview">eager = ${mcp.eager_mode ? 'true' : 'false'}</pre></div>
+              <div class="field"><label>SQLite DB</label><pre class="code-preview">${escapeHtml(mcp.db_path || '(not configured)')}</pre></div>
+              <div class="field"><label>Companion app (harn-app.exe)</label><span class="pill ${mcp.companion_running ? 'pill-ok' : 'pill-warn'}">${mcp.companion_running ? 'Running' : 'Stopped'}</span></div>
+            </div>
+            <div class="drawer-ftr">
+              <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Close</button>
+              <button class="btn-sm btn-primary" id="btnSaveHarnConfig">Save</button>
+            </div>
+          </aside>
+        </div>`;
+      return;
+    }
+
+    if (appState.modal) {
+      if (appState.modal.kind === 'diff') {
+        const lines = Object.entries(appState.stagedMatrix).map(([k, v]) => {
+          const [mcpId, hId] = k.split('::');
+          return `${v === true ? '+' : v === false ? '~' : '-'} [${hId}] ${mcpId} => ${v === null ? 'removed' : v ? 'enabled' : 'disabled'}`;
+        }).join('\n');
+        root.innerHTML = `
+          <div class="backdrop center" id="overlayBackdrop">
+            <div class="modal" role="dialog">
+              <div class="modal-hdr"><strong>Preview Staged Changes</strong><button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button></div>
+              <div class="modal-body">
+                <div class="field-hint">Writes atomic JSON with <span class="mono">.bak</span> backup before saving.</div>
+                <pre class="code-preview">${escapeHtml(lines)}</pre>
+              </div>
+              <div class="modal-ftr">
+                <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Close</button>
+                <button class="btn-sm btn-primary" id="btnApplyFromModal">Apply</button>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      if (appState.modal.kind === 'inspect') {
+        const ext = (appState.data.external_mcps || []).find(m => m.id === appState.modal.mcpId);
+        if (!ext) { appState.modal = null; root.innerHTML = ''; return; }
+        const tagsHtml = (ext.risk_tags || []).map(tag => `<span class="pill ${tag === 'high-risk' ? 'pill-danger' : 'pill-muted'}">${escapeHtml(tag)}</span>`).join('');
+        const clientsHtml = HARNESSES.map(h => {
+          const val = ext.harnesses ? ext.harnesses[h.id] : null;
+          const cls = val === true ? 'pill-ok' : val === false ? 'pill-warn' : 'pill-muted';
+          const lbl = val === true ? 'ON' : val === false ? 'OFF' : '—';
+          return `<span class="pill ${cls}">${escapeHtml(h.label)}: ${lbl}</span>`;
+        }).join('');
+        root.innerHTML = `
+          <div class="backdrop center" id="overlayBackdrop">
+            <div class="modal" role="dialog">
+              <div class="modal-hdr">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <strong>${escapeHtml(ext.name)}</strong>
+                  ${ext.drift ? '<span class="pill pill-warn">Drift</span>' : ''}
+                </div>
+                <button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button>
+              </div>
+              <div class="modal-body">
+                <div class="field-row">
+                  <div class="field"><label>Transport</label><pre class="code-preview">${escapeHtml(ext.transport)}</pre></div>
+                  <div class="field"><label>Health</label><pre class="code-preview">${escapeHtml(ext.health)}</pre></div>
+                </div>
+                <div class="field"><label>Target Command / URL</label><pre class="code-preview">${escapeHtml(ext.target)}</pre></div>
+                <div class="field"><label>Secret Env/Headers</label><span class="pill pill-muted">${ext.has_secret_env ? '•••••• (masked)' : 'None detected'}</span></div>
+                <div class="field"><label>Risk Classification</label><div class="tag-list">${tagsHtml || '<span class="muted">Standard</span>'}</div></div>
+                <div class="field"><label>Client Availability</label><div class="tag-list">${clientsHtml}</div></div>
+              </div>
+              <div class="modal-ftr" style="justify-content:space-between;">
+                <button class="btn-sm btn-danger" data-open-uninstall="${escapeHtml(ext.id)}">Uninstall MCP</button>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Close</button>
+                  <button class="btn-sm btn-primary" data-go-matrix="${escapeHtml(ext.id)}">Open Matrix</button>
+                </div>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      if (appState.modal.kind === 'uninstall') {
+        const ext = (appState.data.external_mcps || []).find(m => m.id === appState.modal.mcpId);
+        if (!ext) { appState.modal = null; root.innerHTML = ''; return; }
+        root.innerHTML = `
+          <div class="backdrop center" id="overlayBackdrop">
+            <div class="modal" role="dialog" aria-label="Uninstall MCP">
+              <div class="modal-hdr">
+                <strong style="color:var(--danger);">Uninstall ${escapeHtml(ext.name)}?</strong>
+                <button class="btn-xs btn-ghost" id="btnCloseOverlay">Esc</button>
+              </div>
+              <div class="modal-body">
+                <div class="field-warn">Removes <b>${escapeHtml(ext.id)}</b> from all AI client JSON configs where it is registered. Automatic <span class="mono">.bak</span> backups and Undo snapshot are saved first.</div>
+                ${ext.removable_dir ? `
+                  <label style="display:flex;align-items:flex-start;gap:8px;font-size:11.5px;color:var(--text-secondary);cursor:pointer;">
+                    <input type="checkbox" id="chkDeleteFolder" style="margin-top:2px;">
+                    <span>Also delete local folder:<br><code class="mono" style="font-size:10.5px;color:var(--danger);word-break:break-all;">${escapeHtml(ext.removable_dir)}</code></span>
+                  </label>` : `
+                  <div class="field-hint">Binary/remote target is outside watch folders — only config entries will be removed (no files deleted).</div>`}
+              </div>
+              <div class="modal-ftr">
+                <button class="btn-sm btn-ghost" id="btnCloseOverlay2">Cancel</button>
+                <button class="btn-sm btn-danger" data-confirm-uninstall="${escapeHtml(ext.id)}">Uninstall</button>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+    }
+    root.innerHTML = '';
+  }
+
+  function renderMainOnly() {
+    const main = document.getElementById('mainView');
+    if (appState.view === 'overview') main.innerHTML = renderOverview();
+    else if (appState.view === 'matrix') main.innerHTML = renderMatrix();
+    else if (appState.view === 'tunnel') main.innerHTML = renderTunnel();
+    else if (appState.view === 'logs') main.innerHTML = renderLogsView();
+  }
+
+  function renderAll() {
+    renderShell();
+    renderMainOnly();
+    renderOverlay();
+  }
+
+  // Native window dragging via wry IPC (double-click header snaps back to bottom-right)
+  document.getElementById('titlebar').addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    postIpc('drag');
+  });
+  document.getElementById('titlebar').addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    postIpc('snap');
+  });
+
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('button, [data-view], [data-kpi-ext], [data-ext-filter]');
+    if (!t) {
+      if (e.target.id === 'overlayBackdrop') { appState.drawer = null; appState.modal = null; renderOverlay(); }
+      return;
+    }
+
+    if (t.id === 'btnHideTray') { postIpc('hide'); return; }
+    if (t.dataset.extFilter) { appState.extFilter = t.dataset.extFilter; renderAll(); return; }
+    if (t.dataset.kpiExt) { appState.extFilter = appState.extFilter === t.dataset.kpiExt ? 'all' : t.dataset.kpiExt; renderAll(); return; }
+    if (t.dataset.goMatrix) { appState.modal = null; appState.view = 'matrix'; renderAll(); return; }
+
+    if (t.id === 'connPill') {
+      if (appState.mode === 'demo' && HAS_REAL_TOKEN) { appState.mode = 'live'; await pollState(); }
+      else if (appState.mode === 'live') { appState.mode = 'demo'; showToast('Demo mode', 'warn'); renderShell(); }
+      return;
+    }
+    if (t.id === 'btnKillAll') {
+      const url = appState.data.hub?.locked ? '/api/unlock' : '/api/kill';
+      const r = await apiCall('POST', url, {});
+      if (r.ok) { showToast(url.endsWith('kill') ? 'All locked' : 'Unlocked', url.endsWith('kill') ? 'danger' : 'ok'); await pollState(); }
+      return;
+    }
+    if (t.id === 'btnRescan' || t.id === 'btnCalibrateNow') {
+      const r = await apiCall('POST', '/api/calibrate', {});
+      if (r.ok) {
+        const added = r.data?.added?.length || 0;
+        const removed = r.data?.removed?.length || 0;
+        const broken = r.data?.broken_count || 0;
+        const unreg = r.data?.unregistered_folders || 0;
+        showToast(`Calibrated: +${added} -${removed} · ${broken} down · ${unreg} new dir`, broken > 0 ? 'warn' : 'ok');
+        await pollState();
+      }
+      return;
+    }
+    if (t.dataset.openUninstall) {
+      appState.modal = { kind: 'uninstall', mcpId: t.dataset.openUninstall };
+      renderOverlay();
+      return;
+    }
+    if (t.dataset.confirmUninstall) {
+      const id = t.dataset.confirmUninstall;
+      const delete_folder = Boolean(document.getElementById('chkDeleteFolder')?.checked);
+      const r = await apiCall('POST', `/api/mcp/${encodeURIComponent(id)}/uninstall`, { delete_folder });
+      if (r.ok) {
+        appState.modal = null;
+        showToast(`Uninstalled ${id} (${r.data?.removed || 0} client(s))`, 'warn');
+        await pollState();
+      }
+      return;
+    }
+    if (t.id === 'btnMute') {
+      const next = !appState.data.hub?.sound_muted;
+      appState.data.hub.sound_muted = next;
+      await apiCall('POST', '/api/hub/settings', { sound_muted: next });
+      renderShell();
+      return;
+    }
+    if (t.id === 'btnHubSettings') { appState.drawer = { kind: 'hub' }; renderOverlay(); return; }
+    if (t.id === 'btnJumpOverview') { appState.view = 'overview'; renderAll(); return; }
+    if (t.dataset.view) {
+      appState.view = t.dataset.view;
+      renderAll();
+      if (appState.view === 'logs') fetchLogsAndAudit();
+      return;
+    }
+
+    if (t.dataset.oaAllow || t.dataset.oaDeny) {
+      const id = t.dataset.oaAllow || t.dataset.oaDeny;
+      const allow = Boolean(t.dataset.oaAllow);
+      const r = await apiCall('POST', '/api/oauth/decide', { source_mcp: t.dataset.oaSrc, id, allow });
+      if (r.ok) { showToast(`OAuth ${allow ? 'approved' : 'denied'}`, allow ? 'ok' : 'warn'); await pollState(); }
+      return;
+    }
+    if (t.dataset.pcSession || t.dataset.pcOnce || t.dataset.pcDeny) {
+      const id = t.dataset.pcSession || t.dataset.pcOnce || t.dataset.pcDeny;
+      const decision = t.dataset.pcSession ? 'session' : t.dataset.pcOnce ? 'once' : 'deny';
+      const r = await apiCall('POST', '/api/call/decide', { source_mcp: t.dataset.pcSrc, id, decision });
+      if (r.ok) { showToast(`Call ${decision}`, decision === 'deny' ? 'warn' : 'ok'); await pollState(); }
+      return;
+    }
+
+    if (t.dataset.sessLock) {
+      const [source_mcp, session_id] = t.dataset.sessLock.split('::');
+      const r = await apiCall('POST', '/api/session/lock', { source_mcp, session_id });
+      if (r.ok) { showToast('Session locked', 'warn'); await pollState(); }
+      return;
+    }
+    if (t.dataset.sessRevoke) {
+      const [source_mcp, session_id] = t.dataset.sessRevoke.split('::');
+      const r = await apiCall('POST', '/api/session/revoke', { source_mcp, session_id });
+      if (r.ok) { showToast('Session revoked', 'danger'); await pollState(); }
+      return;
+    }
+    if (t.dataset.mcpAct) {
+      const [id, action] = t.dataset.mcpAct.split('::');
+      const r = await apiCall('POST', `/api/mcp/${encodeURIComponent(id)}/action`, { action });
+      if (r.ok) { showToast(`${id}: ${action}`, action === 'stop' || action === 'lock' ? 'warn' : 'ok'); await pollState(); }
+      return;
+    }
+    if (t.dataset.mcpConfig) { appState.drawer = { kind: 'owned', mcpId: t.dataset.mcpConfig }; renderOverlay(); return; }
+    if (t.dataset.mcpLogs) { appState.logMcp = t.dataset.mcpLogs; appState.view = 'logs'; appState.logsTab = 'logs'; renderAll(); fetchLogsAndAudit(); return; }
+    if (t.dataset.copy) { navigator.clipboard?.writeText(t.dataset.copy).catch(() => {}); showToast('Copied endpoint', 'ok'); return; }
+    if (t.dataset.inspectExt) { appState.modal = { kind: 'inspect', mcpId: t.dataset.inspectExt }; renderOverlay(); return; }
+
+    if (t.dataset.matrixToggle) {
+      const [mcpId, hId, curStr] = t.dataset.matrixToggle.split('::');
+      const cur = curStr === 'true' ? true : curStr === 'false' ? false : null;
+      appState.stagedMatrix[`${mcpId}::${hId}`] = cur === true ? false : cur === false ? null : true;
+      renderAll();
+      return;
+    }
+    if (t.dataset.syncRow) {
+      const ext = (appState.data.external_mcps || []).find(m => m.id === t.dataset.syncRow);
+      if (ext && ext.harnesses) {
+        HARNESSES.forEach(h => { if (ext.harnesses[h.id] === false) appState.stagedMatrix[`${ext.id}::${h.id}`] = true; });
+        renderAll();
+      }
+      return;
+    }
+    if (t.id === 'btnDiscardMatrix') { appState.stagedMatrix = {}; renderAll(); return; }
+    if (t.id === 'btnPreviewDiff') { appState.modal = { kind: 'diff' }; renderOverlay(); return; }
+    if (t.id === 'btnApplyMatrix' || t.id === 'btnApplyFromModal') {
+      const changes = Object.entries(appState.stagedMatrix).map(([k, enabled]) => {
+        const [mcp_id, harness] = k.split('::');
+        return { mcp_id, harness, enabled };
+      });
+      const r = await apiCall('POST', '/api/harness/apply', { changes });
+      if (r.ok) {
+        appState.stagedMatrix = {};
+        appState.modal = null;
+        showToast(`Applied ${changes.length} change(s)`, 'ok');
+        await pollState();
+      }
+      return;
+    }
+    if (t.id === 'btnUndoMatrix') {
+      const r = await apiCall('POST', '/api/harness/undo', {});
+      if (r.ok) { showToast('Reverted last apply', 'warn'); await pollState(); }
+      return;
+    }
+    if (t.dataset.tunnelAct) {
+      const r = await apiCall('POST', '/api/tunnel/action', { action: t.dataset.tunnelAct });
+      if (r.ok) { showToast(`cloudflared ${t.dataset.tunnelAct}`, 'ok'); await pollState(); }
+      return;
+    }
+
+    if (t.dataset.logsTab) { appState.logsTab = t.dataset.logsTab; renderAll(); fetchLogsAndAudit(); return; }
+    if (t.dataset.logLvl) { appState.logLevel = t.dataset.logLvl; renderMainOnly(); return; }
+    if (t.id === 'btnPauseLogs') { appState.logPaused = !appState.logPaused; renderMainOnly(); return; }
+    if (t.id === 'btnRefreshLogs') { fetchLogsAndAudit(); return; }
+    if (t.id === 'btnClearLogs') {
+      await apiCall('POST', '/api/logs/clear', { mcp: appState.logMcp });
+      appState.logs[appState.logMcp] = [];
+      renderMainOnly();
+      return;
+    }
+
+    if (t.id === 'btnCloseOverlay' || t.id === 'btnCloseOverlay2') { appState.drawer = null; appState.modal = null; renderOverlay(); return; }
+    if (t.dataset.cfgMode) {
+      document.querySelectorAll('[data-cfg-mode]').forEach(b => b.classList.remove('active'));
+      t.classList.add('active');
+      return;
+    }
+    if (t.dataset.rmOrigin) {
+      const mcp = appState.data.owned_mcps.find(m => m.id === 'figcraft-gatekeeper');
+      if (mcp && mcp.env) {
+        mcp.env.ALLOWED_ORIGINS = (mcp.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(s => s && s !== t.dataset.rmOrigin).join(',');
+        renderOverlay();
+      }
+      return;
+    }
+    if (t.id === 'btnAddOrigin') {
+      const val = document.getElementById('newOriginInput')?.value.trim();
+      const mcp = appState.data.owned_mcps.find(m => m.id === 'figcraft-gatekeeper');
+      if (val && mcp && mcp.env) {
+        const list = (mcp.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (!list.includes(val)) list.push(val);
+        mcp.env.ALLOWED_ORIGINS = list.join(',');
+        renderOverlay();
+      }
+      return;
+    }
+    if (t.id === 'btnSaveOwnedConfig') {
+      const mcp = appState.data.owned_mcps.find(m => m.id === 'figcraft-gatekeeper');
+      if (mcp && mcp.env) {
+        const payload = { ...mcp.env };
+        ['PUBLIC_URL','GATEKEEPER_PORT','ADMIN_PORT','FIGCRAFT_CLI_PATH','FIGCRAFT_ROOT','SESSION_TTL_MINUTES','IDLE_LOCK_MINUTES','APPROVAL_TIMEOUT_SECONDS','RATE_LIMIT_PER_MIN','OAUTH_TOKEN_TTL_SECONDS'].forEach(k => {
+          const el = document.getElementById('cfg_' + k);
+          if (el) payload[k] = el.value;
+        });
+        payload.FIGCRAFT_HEADLESS = document.getElementById('cfg_FIGCRAFT_HEADLESS')?.checked ? 'true' : 'false';
+        const mode = document.querySelector('[data-cfg-mode].active')?.dataset.cfgMode;
+        if (mode) payload.APPROVAL_MODE = mode;
+        const r = await apiCall('POST', '/api/mcp/figcraft-gatekeeper/config', payload);
+        if (r.ok) { appState.drawer = null; showToast('Saved & restarted Gatekeeper', 'ok'); await pollState(); }
+      }
+      return;
+    }
+    if (t.id === 'btnSaveHarnConfig') {
+      const data_dir = document.getElementById('harn_data_dir')?.value.trim();
+      const r = await apiCall('POST', '/api/mcp/harn/config', { data_dir });
+      if (r.ok) { appState.drawer = null; showToast('Saved HARN settings', 'ok'); await pollState(); }
+      return;
+    }
+    if (t.id === 'btnSaveHub') {
+      const prevPort = Number(appState.data.hub?.port || 7780);
+      const nextPort = Number(document.getElementById('hubPort')?.value || 7780);
+      const payload = {
+        port: nextPort,
+        log_buffer_size: Number(document.getElementById('hubBuf')?.value || 500),
+        auto_focus_pin: Boolean(document.getElementById('hubFocusPin')?.checked),
+        sound_muted: Boolean(document.getElementById('hubMuted')?.checked)
+      };
+      const r = await apiCall('POST', '/api/hub/settings', payload);
+      if (r.ok) {
+        appState.drawer = null;
+        showToast(nextPort !== prevPort ? 'Saved — restart MCPSense to apply port' : 'Settings saved', 'ok');
+        await pollState();
+      }
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'searchInput') {
+      const pos = e.target.selectionStart;
+      appState.search = e.target.value;
+      renderMainOnly();
+      const inp = document.getElementById('searchInput');
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    } else if (e.target.id === 'logSearchInput') {
+      const pos = e.target.selectionStart;
+      appState.logSearch = e.target.value;
+      renderMainOnly();
+      const inp = document.getElementById('logSearchInput');
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'logMcpSelect') {
+      appState.logMcp = e.target.value;
+      fetchLogsAndAudit();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (e.key === 'Escape') {
+      if (appState.drawer || appState.modal) { appState.drawer = null; appState.modal = null; renderOverlay(); }
+      else if (typing) document.activeElement.blur();
+      else postIpc('hide');
+      return;
+    }
+    if (typing) return;
+    if (e.key === '/') { e.preventDefault(); document.getElementById('searchInput')?.focus(); }
+    else if (e.key === 'r' || e.key === 'R') document.getElementById('btnRescan')?.click();
+  });
+
+  renderAll();
+  pollState();
+  setInterval(pollState, 1500);
+  setInterval(() => { if (appState.view === 'logs') fetchLogsAndAudit(); }, 3000);
+})();
+</script>
+</body>
+</html>

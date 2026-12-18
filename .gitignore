@@ -1,0 +1,18 @@
+# Build outputs & local binaries
+/target/
+*.exe
+*.pdb
+
+# Local runtime state & personal machine configuration
+/mcpsense.toml
+/logs/
+/webview-data/
+/tunnel.paused
+*.bak
+*.mcpsense.tmp
+*.env
+!*.env.example
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
