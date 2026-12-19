@@ -17,7 +17,7 @@ if (-not (Test-Path (Join-Path $Root "cmd\mcpsense-ui\rsrc_windows_amd64.syso"))
     go run github.com/akavel/rsrc@latest -arch amd64 -ico "assets\mcpsense-white.ico" -o "cmd\mcpsense-ui\rsrc_windows_amd64.syso"
 }
 
-Write-Host "[2/4] Building split binaries (daemon + on-demand Gio UI)..." -ForegroundColor Cyan
+Write-Host "[2/4] Building split binaries (daemon + on-demand Win32/GDI+ UI)..." -ForegroundColor Cyan
 go build -ldflags="-H=windowsgui -s -w" -o (Join-Path $Root "mcpsense-new.exe") ./cmd/mcpsense
 if ($LASTEXITCODE -ne 0) { throw "daemon build failed" }
 go build -ldflags="-H=windowsgui -s -w" -o (Join-Path $Root "mcpsense-ui-new.exe") ./cmd/mcpsense-ui

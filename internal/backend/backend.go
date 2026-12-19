@@ -129,9 +129,9 @@ type Backend struct {
 func New(baseDir string) *Backend {
 	cfg := config.Load(baseDir)
 	store := logs.NewStore(cfg.LogBufferSize)
-	store.PushLog("figcraft-gatekeeper", "INFO", "MCPSense (Go + Gio UI) attached to Gatekeeper")
+	store.PushLog("figcraft-gatekeeper", "INFO", "MCPSense (Win32 + GDI+) attached to Gatekeeper")
 	store.PushLog("harn", "INFO", "HARN Memory MCP registered in Owned tier")
-	store.PushAudit("hub", "START", "mcpsense-gio", "Pure Go + Gio GPU console started (zero WebView2, zero CGO)")
+	store.PushAudit("hub", "START", "mcpsense-gdi", "Pure Go + Win32/GDI+ console started (zero WebView2, zero GPU driver DLLs, zero CGO)")
 	return &Backend{
 		BaseDir:  baseDir,
 		cfg:      cfg,
