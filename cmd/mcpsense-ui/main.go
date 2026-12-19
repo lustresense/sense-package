@@ -4,6 +4,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +27,7 @@ func main() {
 
 	hMutex, ok := winutil.AcquireSingleInstance(`Local\MCPSenseUI`)
 	if !ok {
+		winutil.FocusExistingUI()
 		return
 	}
 	defer func() { _ = windows.CloseHandle(hMutex) }()
@@ -87,7 +89,34 @@ func main() {
 		}()
 
 		var ops op.Ops
-		styledOnce := false
+		var styleOnce sync.Once
+		applyWindowStyle := func(delay time.Duration) {
+			styleOnce.Do(func() {
+				scale := winutil.DPIScale()
+				pw := int32(float32(winW) * scale)
+				ph := int32(float32(winH) * scale)
+				go func() {
+					time.Sleep(delay)
+					h := hwnd.Load()
+					if h == 0 {
+						h = winutil.FindWindowByTitle("MCPSense")
+						hwnd.Store(h)
+					}
+					if h != 0 {
+						winutil.ApplyBottomRightFrameless(h, pw, ph)
+					}
+					runtime.GC()
+					debug.FreeOSMemory()
+				}()
+			})
+		}
+
+		// Fallback in case an external launcher started us with SW_HIDE and FrameEvent is delayed.
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			applyWindowStyle(0)
+		}()
+
 		for {
 			switch e := w.Event().(type) {
 			case app.Win32ViewEvent:
@@ -98,25 +127,7 @@ func main() {
 				gtx := app.NewContext(&ops, e)
 				view.Layout(gtx, triggerRefresh)
 				e.Frame(gtx.Ops)
-				if !styledOnce {
-					styledOnce = true
-					scale := winutil.DPIScale()
-					pw := int32(float32(winW) * scale)
-					ph := int32(float32(winH) * scale)
-					go func() {
-						time.Sleep(100 * time.Millisecond)
-						h := hwnd.Load()
-						if h == 0 {
-							h = winutil.FindWindowByTitle("MCPSense")
-							hwnd.Store(h)
-						}
-						if h != 0 {
-							winutil.ApplyBottomRightFrameless(h, pw, ph)
-						}
-						runtime.GC()
-						debug.FreeOSMemory()
-					}()
-				}
+				applyWindowStyle(100 * time.Millisecond)
 			case app.DestroyEvent:
 				os.Exit(0)
 			}

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -51,19 +50,30 @@ func findUIProcessIDs() []uint32 {
 
 func launchUI(baseDir string) {
 	if len(findUIProcessIDs()) > 0 {
+		winutil.FocusExistingUI()
 		return
 	}
 	exe := uiExePath(baseDir)
 	if _, err := os.Stat(exe); err != nil {
 		return
 	}
+	// Do NOT set HideWindow: true here — it sets STARTUPINFO.wShowWindow = SW_HIDE,
+	// which causes Windows to override Gio's first ShowWindow(SW_SHOWNORMAL) and hide the UI!
 	cmd := exec.Command(exe)
 	cmd.Dir = baseDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	_ = cmd.Start()
 }
 
 func closeUI() {
+	if h := winutil.FindWindowByTitle("MCPSense"); h != 0 {
+		winutil.RequestClose(h)
+		for i := 0; i < 8; i++ {
+			time.Sleep(50 * time.Millisecond)
+			if len(findUIProcessIDs()) == 0 {
+				return
+			}
+		}
+	}
 	for _, pid := range findUIProcessIDs() {
 		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid); err == nil {
 			_ = windows.TerminateProcess(h, 0)
@@ -74,6 +84,10 @@ func closeUI() {
 
 func toggleUI(baseDir string) {
 	if len(findUIProcessIDs()) > 0 {
+		if h := winutil.FindWindowByTitle("MCPSense"); h != 0 && !winutil.IsVisible(h) {
+			winutil.FocusExistingUI()
+			return
+		}
 		closeUI()
 	} else {
 		launchUI(baseDir)

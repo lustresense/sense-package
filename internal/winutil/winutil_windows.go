@@ -19,6 +19,7 @@ var (
 	procSetWindowPos        = modUser32.NewProc("SetWindowPos")
 	procShowWindow          = modUser32.NewProc("ShowWindowAsync")
 	procIsWindowVisible     = modUser32.NewProc("IsWindowVisible")
+	procIsIconic            = modUser32.NewProc("IsIconic")
 	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
 	procSystemParametersW   = modUser32.NewProc("SystemParametersInfoW")
 	procReleaseCapture      = modUser32.NewProc("ReleaseCapture")
@@ -47,17 +48,20 @@ const (
 	wsExTopmost    = 0x00000008
 	wsExToolWindow = 0x00000080
 
-	swHide = 0
-	swShow = 5
+	swHide    = 0
+	swShow    = 5
+	swRestore = 9
 
 	swpNoSize         = 0x0001
 	swpNoZOrder       = 0x0004
 	swpNoActivate     = 0x0010
 	swpFrameChanged   = 0x0020
+	swpShowWindow     = 0x0040
 	swpAsyncWindowPos = 0x4000
 
 	spiGetWorkArea = 0x0030
 
+	wmClose         = 0x0010
 	wmNCLButtonDown = 0x00A1
 	htCaption       = 2
 
@@ -146,7 +150,30 @@ func ApplyBottomRightFrameless(hwnd uintptr, width, height int32) {
 
 	x, y := BottomRightPos(width, height)
 	const hwndTopmost = ^uintptr(0) // -1
-	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(x), uintptr(y), uintptr(width), uintptr(height), swpNoActivate|swpAsyncWindowPos)
+	_, _, _ = procShowWindow.Call(hwnd, swShow)
+	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(x), uintptr(y), uintptr(width), uintptr(height), swpShowWindow|swpAsyncWindowPos)
+	_, _, _ = procSetForegroundWindow.Call(hwnd)
+}
+
+func FocusExistingUI() bool {
+	h := FindWindowByTitle("MCPSense")
+	if h == 0 {
+		return false
+	}
+	if iconic, _, _ := procIsIconic.Call(h); iconic != 0 {
+		_, _, _ = procShowWindow.Call(h, swRestore)
+	} else {
+		_, _, _ = procShowWindow.Call(h, swShow)
+	}
+	_, _, _ = procSetForegroundWindow.Call(h)
+	return true
+}
+
+func RequestClose(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	_, _, _ = procPostMessageW.Call(hwnd, wmClose, 0, 0)
 }
 
 func SnapBottomRight(hwnd uintptr, width, height int32) {
