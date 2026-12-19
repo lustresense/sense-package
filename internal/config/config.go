@@ -196,6 +196,11 @@ func FormatDuration(secs int64) string {
 }
 
 func CheckAutostartEnabled() bool {
+	cmd := exec.Command("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "MCPSense")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if err := cmd.Run(); err == nil {
+		return true
+	}
 	for _, name := range []string{"MCPSense", "FigCraftMCPGatekeeper"} {
 		cmd := exec.Command("schtasks", "/Query", "/TN", name)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}

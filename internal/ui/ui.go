@@ -198,20 +198,20 @@ func (a *App) runAsync(fn func() (string, color.NRGBA), refresh func()) {
 }
 
 func (a *App) Layout(gtx C, refresh func()) D {
-	// Keyboard shortcuts: Esc closes modal or hides to tray
-	for {
-		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
-		if !ok {
-			break
-		}
-		if ke, ok := ev.(key.Event); ok && ke.State == key.Press {
-			if a.modalKind != modalNone {
-				a.modalKind = modalNone
-			} else if a.onHide != nil {
-				a.onHide()
+		// Escape closes active modal, or cleanly exits UI (daemon keeps running)
+		for {
+			ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if ke, ok := ev.(key.Event); ok && ke.State == key.Press {
+				if a.modalKind != modalNone {
+					a.modalKind = modalNone
+				} else if a.onHide != nil {
+					a.onHide()
+				}
 			}
 		}
-	}
 
 	// Process click events up front before laying out
 	a.handleClicks(gtx, refresh)
@@ -559,13 +559,13 @@ func (a *App) cellValue(mcpID, hID string, base *bool) *bool {
 }
 
 func (a *App) layoutTitlebar(gtx C) D {
-	// Native Win32 drag on background strip
+	// Native drag only on primary button press (non-blocking)
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &a.dragTag, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
-		if pe, ok := ev.(pointer.Event); ok && pe.Kind == pointer.Press && a.onDrag != nil {
+		if pe, ok := ev.(pointer.Event); ok && pe.Kind == pointer.Press && pe.Buttons.Contain(pointer.ButtonPrimary) && a.onDrag != nil {
 			a.onDrag()
 		}
 	}
@@ -599,7 +599,7 @@ func (a *App) layoutTitlebar(gtx C) D {
 						layout.Rigid(layout.Spacer{Width: unit.Dp(3)}.Layout),
 						layout.Rigid(func(gtx C) D { return a.ghostBtn(gtx, "hdr:settings", "Set", colTextSec) }),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(3)}.Layout),
-						layout.Rigid(func(gtx C) D { return a.ghostBtn(gtx, "hdr:hide", "—", colTextPri) }),
+						layout.Rigid(func(gtx C) D { return a.ghostBtn(gtx, "hdr:hide", "X", colTextPri) }),
 					)
 				}),
 			)
@@ -1701,8 +1701,8 @@ func (a *App) layoutFooter(gtx C) D {
 	return stackBgBorderTop(gtx, rgb(0x0A0E0E), colBorder, func(gtx C) D {
 		return layout.Inset{Top: unit.Dp(5), Bottom: unit.Dp(5), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return a.lbl(gtx, "Go + Gio GPU · zero WebView2", 10, colTextMuted) }),
-				layout.Rigid(func(gtx C) D { return a.lbl(gtx, "Bottom-right tray · Esc hide", 10, colTextMuted) }),
+				layout.Rigid(func(gtx C) D { return a.lbl(gtx, "Go + Gio UI · closing keeps tray alive", 10, colTextMuted) }),
+				layout.Rigid(func(gtx C) D { return a.lbl(gtx, "Esc close UI", 10, colTextMuted) }),
 			)
 		})
 	})

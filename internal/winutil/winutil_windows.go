@@ -22,7 +22,7 @@ var (
 	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
 	procSystemParametersW   = modUser32.NewProc("SystemParametersInfoW")
 	procReleaseCapture      = modUser32.NewProc("ReleaseCapture")
-	procSendMessageW        = modUser32.NewProc("SendMessageW")
+	procPostMessageW        = modUser32.NewProc("PostMessageW")
 	procOpenClipboard       = modUser32.NewProc("OpenClipboard")
 	procEmptyClipboard      = modUser32.NewProc("EmptyClipboard")
 	procSetClipboardData    = modUser32.NewProc("SetClipboardData")
@@ -187,7 +187,8 @@ func StartDrag(hwnd uintptr) {
 		return
 	}
 	_, _, _ = procReleaseCapture.Call()
-	_, _, _ = procSendMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
+	// Non-blocking PostMessageW prevents cross-thread deadlock / "Tidak Merespon"
+	_, _, _ = procPostMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
 }
 
 func CopyToClipboard(text string) {
