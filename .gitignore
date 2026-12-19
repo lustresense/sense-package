@@ -1,13 +1,14 @@
-# Build outputs & local binaries
-/target/
+# Compiled binaries & build artifacts
 *.exe
 *.pdb
+/target/
+/webview-data/
 
 # Local runtime state & personal machine configuration
 /mcpsense.toml
 /logs/
-/webview-data/
 /tunnel.paused
+*.log
 *.bak
 *.mcpsense.tmp
 *.env
