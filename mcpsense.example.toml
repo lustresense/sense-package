@@ -8,10 +8,13 @@ log_buffer_size = 500
 window_width = 560
 window_height = 810
 
-# Shallow depth-1 folders watched for unregistered MCP projects & safe uninstall checks
+# Shallow depth-2 folders watched for unregistered MCP projects & safe uninstall checks
 watch_folders = [
   "C:\\Tools\\mcp",
 ]
+
+# Optional: hidden external MCP IDs (recoverable via UI "Hidden" filter)
+hidden_external = []
 
 [figcraft]
 dir = ""
@@ -24,9 +27,30 @@ tunnel_name = ""
 tunnel_config = "C:\\Users\\YOUR_USER\\.cloudflared\\config.yml"
 log_out = ""
 log_err = ""
+auto_restart = false
 
 [harn]
 exe_path = "harn.exe"
 companion_exe = ""
 data_dir = ""
 db_path = ""
+auto_restart = false
+
+# Optional custom owned local MCPs (can also be added via "+ Add" in the UI)
+# [[custom_owned]]
+# id = "my-mcp"
+# name = "My Local MCP"
+# command = "C:\\Tools\\mcp\\my-mcp\\my-mcp.exe"
+# args = ["--stdio"]
+# cwd = "C:\\Tools\\mcp\\my-mcp"
+# auto_start = false
+# auto_restart = false
+
+# Optional loopback-only PIN-gated HTTP reverse proxy wrap rules (zero listeners when empty)
+# [[wrap_rules]]
+# id = "my-http-mcp"
+# upstream_url = "http://127.0.0.1:2208/mcp"
+# listen_port = 7810
+# tunnel_hostname = ""
+# tunnel_path = "^/mcp$"
+# enabled = false

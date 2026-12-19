@@ -15,6 +15,8 @@ import (
 	"github.com/lustresense/mcpsense/assets"
 	"github.com/lustresense/mcpsense/internal/backend"
 	"github.com/lustresense/mcpsense/internal/config"
+	"github.com/lustresense/mcpsense/internal/discovery"
+	"github.com/lustresense/mcpsense/internal/processes"
 	"github.com/lustresense/mcpsense/internal/tray"
 	"github.com/lustresense/mcpsense/internal/winutil"
 )
@@ -58,7 +60,7 @@ func launchUI(baseDir string) {
 		return
 	}
 	// Do NOT set HideWindow: true here — it sets STARTUPINFO.wShowWindow = SW_HIDE,
-	// which causes Windows to override Gio's first ShowWindow(SW_SHOWNORMAL) and hide the UI!
+	// keeping the UI window hidden in Background processes.
 	cmd := exec.Command(exe)
 	cmd.Dir = baseDir
 	_ = cmd.Start()
@@ -95,13 +97,12 @@ func toggleUI(baseDir string) {
 }
 
 func main() {
-	// Background-only daemon: zero GPU, zero Gio/D3D11, tiny RAM (~10-15 MB).
+	// Background-only daemon: zero GPU, zero UI driver DLLs, ~4-6 MB active RAM.
 	debug.SetGCPercent(25)
 	debug.SetMemoryLimit(16 << 20)
 
 	hMutex, ok := winutil.AcquireSingleInstance(`Local\MCPSenseDaemon`)
 	if !ok {
-		// Second launch simply opens/focuses the on-demand UI if user double-clicked mcpsense.exe
 		launchUI(config.BaseDir())
 		return
 	}
@@ -145,14 +146,40 @@ func main() {
 			}()
 		case tray.EventQuit:
 			closeUI()
+			be.CloseProxyManager()
+			processes.StopAllCustom()
 			trayIcon.Close()
 			close(done)
 		}
 	})
 	defer trayIcon.Close()
+	defer be.CloseProxyManager()
 
-	// Lightweight background watcher: monitors Gatekeeper PINs every 2s (zero disk/subprocess),
-	// and runs full harness auto-calibrate once every 30s or when manually requested.
+	// Enable loopback reverse-proxy manager (opens ZERO ports unless a wrap rule is enabled).
+	be.EnableProxyManager(func(count int) {
+		select {
+		case refreshNow <- false:
+		default:
+		}
+	})
+
+	// Auto-start custom owned MCPs marked auto_start=true
+	for _, c := range be.Config().CustomOwned {
+		if c.AutoStart {
+			_, _ = processes.StartCustom(c.ID, c.Command, c.Args, c.Cwd)
+		}
+	}
+
+	// Event-driven Win32 directory watcher for instant calibrate + mcpsense.toml reload.
+	watchDirs := append([]string{dir}, be.Config().WatchFolders...)
+	fsChanged := make(chan struct{}, 2)
+	discovery.StartWatcher(watchDirs, done, func() {
+		select {
+		case fsChanged <- struct{}{}:
+		default:
+		}
+	})
+
 	lastPending := 0
 	lastLocked := false
 	ticker := time.NewTicker(2 * time.Second)
@@ -165,8 +192,15 @@ func main() {
 			switch {
 			case pending > 0:
 				trayIcon.SetState("pending", fmt.Sprintf("MCPSense — %d pending PIN approval", pending))
-				if pending > lastPending && autoFocus {
-					launchUI(dir)
+				if pending > lastPending {
+					if !be.Config().SoundMuted {
+						tray.PlayChime()
+					}
+					trayIcon.Notify("MCPSense — Approval Required",
+						fmt.Sprintf("%d request(s) waiting for 4-digit PIN", pending), true)
+					if autoFocus {
+						launchUI(dir)
+					}
 				}
 			case locked:
 				trayIcon.SetState("locked", "MCPSense — LOCKED")
@@ -178,7 +212,25 @@ func main() {
 		}
 	}
 
-	// Initial pass
+	lastCalSig := ""
+	notifyCalDiff := func(s backend.LiveSnapshot, force bool) {
+		if len(s.Calibration.LastAdded) > 0 || len(s.Calibration.LastRemoved) > 0 {
+			sig := strings.Join(s.Calibration.LastAdded, ",") + "|" + strings.Join(s.Calibration.LastRemoved, ",")
+			if !force && sig == lastCalSig {
+				return
+			}
+			lastCalSig = sig
+			var parts []string
+			if len(s.Calibration.LastAdded) > 0 {
+				parts = append(parts, "Added: "+strings.Join(s.Calibration.LastAdded, ", "))
+			}
+			if len(s.Calibration.LastRemoved) > 0 {
+				parts = append(parts, "Removed: "+strings.Join(s.Calibration.LastRemoved, ", "))
+			}
+			trayIcon.Notify("MCPSense — MCP Change Detected", strings.Join(parts, " · "), false)
+		}
+	}
+
 	snap := be.Snapshot(false)
 	updateTray(snap.PendingTotal(), snap.Locked, snap.AutoFocusPin)
 	debug.FreeOSMemory()
@@ -188,14 +240,27 @@ func main() {
 		case <-done:
 			return
 		case <-ticker.C:
+			be.ProcessProxyDecisionFiles()
 			p, l, af := be.WatchPINs()
 			updateTray(p, l, af)
-		case <-calTicker.C:
+		case <-fsChanged:
+			be.ReloadConfig()
 			s := be.Snapshot(false)
 			updateTray(s.PendingTotal(), s.Locked, s.AutoFocusPin)
+			notifyCalDiff(s, false)
+		case <-calTicker.C:
+			be.ReloadConfig()
+			be.CheckAutoRestart()
+			s := be.Snapshot(false)
+			updateTray(s.PendingTotal(), s.Locked, s.AutoFocusPin)
+			notifyCalDiff(s, false)
 		case manual := <-refreshNow:
+			be.ReloadConfig()
 			s := be.Snapshot(manual)
 			updateTray(s.PendingTotal(), s.Locked, s.AutoFocusPin)
+			if manual {
+				notifyCalDiff(s, true)
+			}
 		}
 	}
 }

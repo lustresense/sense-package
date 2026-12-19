@@ -26,7 +26,10 @@ const (
 	wsClipChildren = 0x02000000
 	wsChild        = 0x40000000
 	esLeft         = 0x0000
+	esMultiLine    = 0x0004
+	esAutoVScroll  = 0x0040
 	esAutoHScroll  = 0x0080
+	esWantReturn   = 0x1000
 
 	wsExAppWindow = 0x00040000
 	wsExTopmost   = 0x00000008
@@ -61,8 +64,9 @@ const (
 	idcArrow = 32512
 	idcHand  = 32649
 
-	tmeLeave = 0x00000002
+	tmeLeave   = 0x00000002
 	timerToast = 1
+	timerPIN   = 2
 
 	swHide = 0
 	swShow = 5
@@ -83,6 +87,7 @@ var (
 	procGetModuleHandleW      = modKernel32.NewProc("GetModuleHandleW")
 	procRegisterClassExW      = modUser32.NewProc("RegisterClassExW")
 	procCreateWindowExW       = modUser32.NewProc("CreateWindowExW")
+	procDestroyWindow         = modUser32.NewProc("DestroyWindow")
 	procDefWindowProcW        = modUser32.NewProc("DefWindowProcW")
 	procGetMessageW           = modUser32.NewProc("GetMessageW")
 	procTranslateMessage      = modUser32.NewProc("TranslateMessage")
@@ -206,11 +211,16 @@ const (
 type modalKind string
 
 const (
-	modalNone      modalKind = ""
-	modalInspect   modalKind = "inspect"
-	modalUninstall modalKind = "uninstall"
-	modalConfig    modalKind = "config"
-	modalHub       modalKind = "hub"
+	modalNone       modalKind = ""
+	modalInspect    modalKind = "inspect"
+	modalUninstall  modalKind = "uninstall"
+	modalConfig     modalKind = "config"
+	modalHub        modalKind = "hub"
+	modalRegister   modalKind = "register"
+	modalExtEdit    modalKind = "extedit"
+	modalDiff       modalKind = "diff"
+	modalWrap       modalKind = "wrap"
+	modalTunnelRule modalKind = "tunrule"
 )
 
 type hitbox struct {
@@ -250,9 +260,34 @@ type App struct {
 	logLevel  string
 	searchTxt string
 
-	modalKind  modalKind
-	modalMCPID string
-	delFolder  bool
+	modalKind       modalKind
+	modalMCPID      string
+	delFolder       bool
+	modalFields     []*modalField
+	origModalEditWP uintptr
+	modalEditCB     uintptr
+	modalScrollY    int32
+	modalMaxScroll  int32
+	modalBodyTop    int32
+	modalBodyBottom int32
+
+	cfgMode        string
+	cfgHeadless    bool
+	cfgAutoRestart bool
+	cfgHarnEager   bool
+
+	regHarnesses   map[string]bool
+	regAutoStart   bool
+	regAutoRestart bool
+	regPrefillID   string
+	regPrefillName string
+	regPrefillCmd  string
+	regPrefillArgs []string
+	regPrefillCwd  string
+
+	diffRows   []discovery.HarnessDiffRow
+	showHidden bool
+	pinTimerOn bool
 
 	staged map[string]*bool
 
@@ -557,10 +592,30 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if wParam == timerToast {
 			_, _, _ = procKillTimer.Call(hwnd, timerToast)
 			a.invalidate()
+		} else if wParam == timerPIN {
+			snap := a.Snapshot()
+			if snap.PendingTotal() == 0 {
+				_, _, _ = procKillTimer.Call(hwnd, timerPIN)
+				a.pinTimerOn = false
+			} else {
+				a.mu.Lock()
+				for i := range a.snap.PendingOAuth {
+					if a.snap.PendingOAuth[i].ExpiresInSecs > 0 {
+						a.snap.PendingOAuth[i].ExpiresInSecs--
+					}
+				}
+				for i := range a.snap.PendingCalls {
+					if a.snap.PendingCalls[i].ExpiresInSecs > 0 {
+						a.snap.PendingCalls[i].ExpiresInSecs--
+					}
+				}
+				a.mu.Unlock()
+				a.invalidate()
+			}
 		}
 		return 0
 	case wmCtlColorEdit:
-		if lParam == a.searchHWND {
+		if lParam == a.searchHWND || a.isModalEditHWND(lParam) {
 			_, _, _ = procSetTextColor.Call(wParam, colTextPri.ColorRef())
 			_, _, _ = procSetBkColor.Call(wParam, colInset.ColorRef())
 			return a.searchBrush
@@ -625,11 +680,22 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmMouseWheel:
-		if a.modalKind != modalNone {
-			return 0
-		}
 		delta := int16((wParam >> 16) & 0xFFFF)
 		step := -int32(delta) * a.dp(42) / 120
+		if a.modalKind != modalNone {
+			next := a.modalScrollY + step
+			if next < 0 {
+				next = 0
+			}
+			if next > a.modalMaxScroll {
+				next = a.modalMaxScroll
+			}
+			if next != a.modalScrollY {
+				a.modalScrollY = next
+				a.invalidate()
+			}
+			return 0
+		}
 		next := a.scrollY + step
 		if next < 0 {
 			next = 0
@@ -645,7 +711,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmKeyDown:
 		if wParam == vkEscape {
 			if a.modalKind != modalNone {
-				a.modalKind = modalNone
+				a.closeModal()
 				a.invalidate()
 			} else {
 				_, _, _ = procPostMessageW.Call(hwnd, wmClose, 0, 0)
@@ -695,8 +761,14 @@ func (a *App) addHit(id string, rc gdi.WinRect, clipToBody bool) {
 	if id == "" {
 		return
 	}
-	if a.modalKind != modalNone && !strings.HasPrefix(id, "modal:") && !strings.HasPrefix(id, "hub:") && !strings.HasPrefix(id, "cfg:") {
-		return
+	if a.modalKind != modalNone {
+		allowed := strings.HasPrefix(id, "modal:") || strings.HasPrefix(id, "hub:") ||
+			strings.HasPrefix(id, "cfg:") || strings.HasPrefix(id, "reg:") ||
+			strings.HasPrefix(id, "extedit:") || strings.HasPrefix(id, "diff:") ||
+			strings.HasPrefix(id, "wrap:") || strings.HasPrefix(id, "tunrule:")
+		if !allowed {
+			return
+		}
 	}
 	if clipToBody {
 		if rc.Top < a.bodyTop {
@@ -721,6 +793,9 @@ func (a *App) handleClick(id string) {
 				a.refreshFn()
 			}
 		}()
+	}
+	if a.handleModalClick(id, refresh) {
+		return
 	}
 	switch {
 	case id == "nav:overview":
@@ -759,7 +834,21 @@ func (a *App) handleClick(id string) {
 			return fmt.Sprintf("Calibrated: +%d -%d · %d down", len(s.Calibration.LastAdded), len(s.Calibration.LastRemoved), s.Calibration.BrokenCount), colOK
 		}, nil)
 	case id == "hdr:settings":
-		a.modalKind = modalHub
+		a.openModal(modalHub, "")
+	case id == "ov:add_mcp":
+		a.openModal(modalRegister, "")
+	case id == "tunnel:add_rule":
+		a.openModal(modalTunnelRule, "")
+	case id == "filter:toggle_hidden":
+		a.showHidden = !a.showHidden
+	case strings.HasPrefix(id, "wrap:disable:"):
+		wid := strings.TrimPrefix(id, "wrap:disable:")
+		a.runAsync(func() (string, gdi.Color) {
+			if err := a.be.DisableWrapRule(wid); err != nil {
+				return err.Error(), colDanger
+			}
+			return "Disabled wrap proxy for " + wid, colWarn
+		}, refresh)
 	case id == "hdr:kill":
 		locked := a.Snapshot().Locked
 		a.runAsync(func() (string, gdi.Color) {
@@ -912,8 +1001,7 @@ func (a *App) handleClick(id string) {
 			}, refresh)
 		}
 	case strings.HasPrefix(id, "own:cfg:"):
-		a.modalMCPID = strings.TrimPrefix(id, "own:cfg:")
-		a.modalKind = modalConfig
+		a.openModal(modalConfig, strings.TrimPrefix(id, "own:cfg:"))
 	case strings.HasPrefix(id, "own:logs:"):
 		a.logMCP = strings.TrimPrefix(id, "own:logs:")
 		a.logsTab = "logs"
@@ -956,10 +1044,14 @@ func (a *App) handleClick(id string) {
 			return "Session revoked", colDanger
 		}, refresh)
 	case strings.HasPrefix(id, "ext:info:"):
-		a.modalMCPID = strings.TrimPrefix(id, "ext:info:")
-		a.modalKind = modalInspect
+		a.openModal(modalInspect, strings.TrimPrefix(id, "ext:info:"))
 	case strings.HasPrefix(id, "ext:sync:"):
 		a.view = viewMatrix
+		a.scrollY = 0
+	case strings.HasPrefix(id, "mtx:diff:"):
+		a.openModal(modalDiff, strings.TrimPrefix(id, "mtx:diff:"))
+	case strings.HasPrefix(id, "logs:mcp:custom:"):
+		a.logMCP = strings.TrimPrefix(id, "logs:mcp:custom:")
 		a.scrollY = 0
 	case strings.HasPrefix(id, "mtx:sync:"):
 		eid := strings.TrimPrefix(id, "mtx:sync:")
@@ -986,7 +1078,10 @@ func (a *App) handleClick(id string) {
 				}
 			}
 			cur := a.cellValue(eid, hid, base)
-			switch {
+			if a.handleModalClick(id, refresh) {
+		return
+	}
+	switch {
 			case cur == nil:
 				t := true
 				a.staged[key] = &t
@@ -995,6 +1090,16 @@ func (a *App) handleClick(id string) {
 				a.staged[key] = &f
 			default:
 				a.staged[key] = nil
+			}
+		}
+	case strings.HasPrefix(id, "unreg:reg:"):
+		path := strings.TrimPrefix(id, "unreg:reg:")
+		for _, u := range a.Snapshot().Calibration.UnregisteredFolders {
+			if u.Path == path {
+				rid, rname, rcmd, rargs, rcwd := discovery.SuggestCandidateSpec(u)
+				a.regPrefillID, a.regPrefillName, a.regPrefillCmd, a.regPrefillArgs, a.regPrefillCwd = rid, rname, rcmd, rargs, rcwd
+				a.openModal(modalRegister, "")
+				break
 			}
 		}
 	case strings.HasPrefix(id, "unreg:copy:"):
@@ -1265,7 +1370,8 @@ func (a *App) drawOverview(x, y, w int32, snap backend.LiveSnapshot) (int32, boo
 	// Owned section header
 	hh := a.dp(24)
 	s.DrawText("Owned Services", gdi.WinRect{Left: x, Top: y, Right: x + w/2, Bottom: y + hh}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
-	a.drawBtnRight(x+w, y+hh/2, "ov:calibrate", "Calibrate", colTextSec, colNone, colNone, true)
+	orx := a.drawBtnRight(x+w, y+hh/2, "ov:calibrate", "Calibrate", colTextSec, colNone, colNone, true)
+	a.drawBtnRight(orx-a.dp(4), y+hh/2, "ov:add_mcp", "+ Add", colOK, colOKBg, colOKBdr, true)
 	y += hh + a.dp(6)
 
 	for _, m := range snap.Owned {
@@ -1284,9 +1390,10 @@ func (a *App) drawOverview(x, y, w int32, snap backend.LiveSnapshot) (int32, boo
 		for _, u := range snap.Calibration.UnregisteredFolders {
 			ch := a.dp(46)
 			s.FillBorderedRoundRect(x, y, w, ch, a.dp(10), colCard, colWarnBdr)
-			s.DrawText(u.Name+" ("+u.Kind+")", gdi.WinRect{Left: x + a.dp(10), Top: y + a.dp(7), Right: x + w - a.dp(58), Bottom: y + a.dp(24)}, fontSans, a.sp(11.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
-			s.DrawText(u.Path, gdi.WinRect{Left: x + a.dp(10), Top: y + a.dp(24), Right: x + w - a.dp(58), Bottom: y + a.dp(40)}, fontMono, a.sp(9.5), fwNorm, colTextMuted, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
-			a.drawBtnRight(x+w-a.dp(10), y+ch/2, "unreg:copy:"+u.Path, "Copy", colTextSec, colNone, colNone, true)
+			s.DrawText(u.Name+" ("+u.Kind+")", gdi.WinRect{Left: x + a.dp(10), Top: y + a.dp(7), Right: x + w - a.dp(128), Bottom: y + a.dp(24)}, fontSans, a.sp(11.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+			s.DrawText(u.Path, gdi.WinRect{Left: x + a.dp(10), Top: y + a.dp(24), Right: x + w - a.dp(128), Bottom: y + a.dp(40)}, fontMono, a.sp(9.5), fwNorm, colTextMuted, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+			urx := a.drawBtnRight(x+w-a.dp(10), y+ch/2, "unreg:copy:"+u.Path, "Copy", colTextSec, colNone, colNone, true)
+			a.drawBtnRight(urx-a.dp(4), y+ch/2, "unreg:reg:"+u.Path, "Register", colOK, colOKBg, colOKBdr, true)
 			y += ch + a.dp(6)
 		}
 	}
@@ -1295,6 +1402,9 @@ func (a *App) drawOverview(x, y, w int32, snap backend.LiveSnapshot) (int32, boo
 	var extAll, extFiltered []discovery.ExternalMcp
 	alertCount := 0
 	for _, e := range snap.External {
+		if e.Hidden && !a.showHidden {
+			continue
+		}
 		if q != "" && !strings.Contains(strings.ToLower(e.Name), q) && !strings.Contains(strings.ToLower(e.ID), q) {
 			continue
 		}
@@ -1314,8 +1424,12 @@ func (a *App) drawOverview(x, y, w int32, snap backend.LiveSnapshot) (int32, boo
 	okCount := len(extAll) - alertCount
 
 	eh := a.dp(26)
-	s.DrawText("External MCPs", gdi.WinRect{Left: x, Top: y, Right: x + a.dp(150), Bottom: y + eh}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
+	s.DrawText("External MCPs", gdi.WinRect{Left: x, Top: y, Right: x + a.dp(135), Bottom: y + eh}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
 	rx := x + w
+	if snap.HiddenCount > 0 {
+		hLbl := fmt.Sprintf("Hidden (%d)", snap.HiddenCount)
+		rx = a.drawFilterBtnRight(rx, y+eh/2, "filter:toggle_hidden", hLbl, a.showHidden) - a.dp(3)
+	}
 	rx = a.drawFilterBtnRight(rx, y+eh/2, "filter:healthy", fmt.Sprintf("OK (%d)", okCount), a.extFilter == "healthy")
 	rx -= a.dp(3)
 	rx = a.drawFilterBtnRight(rx, y+eh/2, "filter:attention", fmt.Sprintf("Alert (%d)", alertCount), a.extFilter == "attention")
@@ -1389,41 +1503,89 @@ func (a *App) drawHero(x, y, w int32, snap backend.LiveSnapshot) int32 {
 }
 
 func (a *App) drawOAuthCard(x, y, w int32, o backend.PendingOAuth) int32 {
+	if !a.pinTimerOn && a.hwnd != 0 {
+		a.pinTimerOn = true
+		_, _, _ = procSetTimer.Call(a.hwnd, timerPIN, 1000, 0)
+	}
 	s := a.surf
-	h := a.dp(82)
+	h := a.dp(90)
 	pad := a.dp(11)
 	s.FillBorderedRoundRect(x, y, w, h, a.dp(10), colWarnBg, colWarnBdr)
-	s.DrawText("OAuth Login Request", gdi.WinRect{Left: x + pad, Top: y + a.dp(10), Right: x + w - a.dp(80), Bottom: y + a.dp(28)}, fontSans, a.sp(12.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-	s.DrawText(o.ClientID, gdi.WinRect{Left: x + pad, Top: y + a.dp(28), Right: x + w - a.dp(80), Bottom: y + a.dp(44)}, fontSans, a.sp(10.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+	s.DrawText("OAuth Login Request", gdi.WinRect{Left: x + pad, Top: y + a.dp(10), Right: x + w - a.dp(96), Bottom: y + a.dp(28)}, fontSans, a.sp(12.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
+	s.DrawText(o.ClientID, gdi.WinRect{Left: x + pad, Top: y + a.dp(28), Right: x + w - a.dp(96), Bottom: y + a.dp(44)}, fontSans, a.sp(10.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
 	a.drawPillRight(x+w-pad, y+a.dp(24), o.Pin, colWarn, colInset, colWarnBdr)
+
+	// Countdown track
+	maxS := o.MaxSecs
+	if maxS <= 0 {
+		maxS = 60
+	}
+	pct := o.ExpiresInSecs * 100 / maxS
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	barW := w - pad*2
+	s.FillRoundRect(x+pad, y+a.dp(49), barW, a.dp(3), a.dp(2), colInset)
+	fillW := barW * int32(pct) / 100
+	if fillW > 0 {
+		s.FillRoundRect(x+pad, y+a.dp(49), fillW, a.dp(3), a.dp(2), colWarn)
+	}
 
 	bx := a.drawBtnLeft(x+pad, y+h-a.dp(20), "oa:allow:"+o.ID, "Approve PIN "+o.Pin, colOK, colOKBg, colOKBdr, true)
 	a.drawBtnLeft(bx+a.dp(6), y+h-a.dp(20), "oa:deny:"+o.ID, "Deny", colTextSec, colNone, colNone, true)
+	s.DrawText(fmt.Sprintf("%ds left", o.ExpiresInSecs), gdi.WinRect{Left: x + w - a.dp(74), Top: y + h - a.dp(28), Right: x + w - pad, Bottom: y + h - a.dp(10)}, fontMono, a.sp(10), fwNorm, colWarn, gdi.DTRight|gdi.DTVCenter|gdi.DTSingleLine)
 	return y + h
 }
 
 func (a *App) drawCallCard(x, y, w int32, c backend.PendingCall) int32 {
+	if !a.pinTimerOn && a.hwnd != 0 {
+		a.pinTimerOn = true
+		_, _, _ = procSetTimer.Call(a.hwnd, timerPIN, 1000, 0)
+	}
 	s := a.surf
 	pad := a.dp(11)
 	preview := config.RedactSecrets(c.ArgsPreview)
-	_, ph := s.MeasureText(preview, fontMono, a.sp(10), fwNorm, w-pad*2-a.dp(14), gdi.DTWordBreak)
+	_, ph := s.MeasureText(preview, fontMono, a.sp(10), fwNorm, w-pad*2-a.dp(14), gdi.DTWordBreak|gdi.DTEditControl)
 	if ph > a.dp(72) {
 		ph = a.dp(72)
 	}
 	boxH := ph + a.dp(12)
-	h := a.dp(50) + boxH + a.dp(36)
+	h := a.dp(56) + boxH + a.dp(36)
 	s.FillBorderedRoundRect(x, y, w, h, a.dp(10), colWarnBg, colWarnBdr)
-	s.DrawText(c.ToolName, gdi.WinRect{Left: x + pad, Top: y + a.dp(10), Right: x + w - a.dp(80), Bottom: y + a.dp(28)}, fontSans, a.sp(12.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-	s.DrawText(c.SessionID, gdi.WinRect{Left: x + pad, Top: y + a.dp(28), Right: x + w - a.dp(80), Bottom: y + a.dp(44)}, fontMono, a.sp(10), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+	s.DrawText(c.ToolName, gdi.WinRect{Left: x + pad, Top: y + a.dp(10), Right: x + w - a.dp(96), Bottom: y + a.dp(28)}, fontSans, a.sp(12.5), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+	s.DrawText(c.SessionID, gdi.WinRect{Left: x + pad, Top: y + a.dp(28), Right: x + w - a.dp(96), Bottom: y + a.dp(44)}, fontMono, a.sp(10), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
 	a.drawPillRight(x+w-pad, y+a.dp(24), c.Pin, colWarn, colInset, colWarnBdr)
 
 	by := y + a.dp(48)
 	s.FillBorderedRoundRect(x+pad, by, w-pad*2, boxH, a.dp(8), colInset, colBorder)
-	s.DrawText(preview, gdi.WinRect{Left: x + pad + a.dp(7), Top: by + a.dp(6), Right: x + w - pad - a.dp(7), Bottom: by + boxH - a.dp(6)}, fontMono, a.sp(10), fwNorm, colTextSec, gdi.DTLeft|gdi.DTWordBreak)
+	s.DrawText(preview, gdi.WinRect{Left: x + pad + a.dp(7), Top: by + a.dp(6), Right: x + w - pad - a.dp(7), Bottom: by + boxH - a.dp(6)}, fontMono, a.sp(10), fwNorm, colTextSec, gdi.DTLeft|gdi.DTWordBreak|gdi.DTEditControl)
+
+	maxS := c.MaxSecs
+	if maxS <= 0 {
+		maxS = 60
+	}
+	pct := c.ExpiresInSecs * 100 / maxS
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	barY := by + boxH + a.dp(5)
+	barW := w - pad*2
+	s.FillRoundRect(x+pad, barY, barW, a.dp(3), a.dp(2), colInset)
+	fillW := barW * int32(pct) / 100
+	if fillW > 0 {
+		s.FillRoundRect(x+pad, barY, fillW, a.dp(3), a.dp(2), colWarn)
+	}
 
 	bx := a.drawBtnLeft(x+pad, y+h-a.dp(19), "pc:session:"+c.ID, "Allow Chat", colOK, colOKBg, colOKBdr, true)
 	bx = a.drawBtnLeft(bx+a.dp(5), y+h-a.dp(19), "pc:once:"+c.ID, "Once", colTextPri, colCardElev, colBorder, true)
 	a.drawBtnLeft(bx+a.dp(5), y+h-a.dp(19), "pc:deny:"+c.ID, "Deny", colTextSec, colNone, colNone, true)
+	s.DrawText(fmt.Sprintf("%ds left", c.ExpiresInSecs), gdi.WinRect{Left: x + w - a.dp(74), Top: y + h - a.dp(28), Right: x + w - pad, Bottom: y + h - a.dp(10)}, fontMono, a.sp(10), fwNorm, colWarn, gdi.DTRight|gdi.DTVCenter|gdi.DTSingleLine)
 	return y + h
 }
 
@@ -1463,26 +1625,34 @@ func (a *App) drawOwnedCard(x, y, w int32, m backend.OwnedMCP) int32 {
 		act, actLbl = "start", "Start"
 	}
 	rx = a.drawBtnRight(rx, r1Y, "own:"+act+":"+m.ID, actLbl, colTextSec, colNone, colNone, true)
-	rx -= a.dp(3)
+	rx -= a.dp(2)
+	rx = a.drawBtnRight(rx, r1Y, "own:restart:"+m.ID, "Rst", colTextSec, colNone, colNone, true)
+	rx -= a.dp(2)
 	rx = a.drawBtnRight(rx, r1Y, "own:logs:"+m.ID, "Logs", colTextSec, colNone, colNone, true)
-	rx -= a.dp(3)
-	a.drawBtnRight(rx, r1Y, "own:cfg:"+m.ID, "Config", colTextPri, colCardElev, colBorder, true)
+	rx -= a.dp(2)
+	a.drawBtnRight(rx, r1Y, "own:cfg:"+m.ID, "Cfg", colTextPri, colCardElev, colBorder, true)
 
-	// Row 2: PID / RAM / Uptime + mode/companion pill
+	// Row 2: PID / RAM / Uptime + mode/companion/auto/custom pills
 	meta := fmt.Sprintf("PID %d  ·  %.1f MB  ·  Up %s", m.PID, m.RAMMB, config.FormatDuration(m.UptimeSecs))
-	mw, _ := s.MeasureText(meta, fontSans, a.sp(10.5), fwNorm, a.dp(290), gdi.DTSingleLine)
+	mw, _ := s.MeasureText(meta, fontSans, a.sp(10.5), fwNorm, a.dp(260), gdi.DTSingleLine)
 	r2Y := y + a.dp(39)
 	s.DrawText(meta, gdi.WinRect{Left: x + pad, Top: y + a.dp(30), Right: x + pad + mw + a.dp(4), Bottom: y + a.dp(48)}, fontSans, a.sp(10.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
 	px := x + pad + mw + a.dp(10)
 	if m.ApprovalMode != "" {
-		a.drawPill(px, r2Y, m.ApprovalMode, colTextSec, colCardElev, colBorder)
+		px += a.drawPill(px, r2Y, m.ApprovalMode, colTextSec, colCardElev, colBorder) + a.dp(5)
 	}
 	if m.HasCompanion {
 		cTxt, cCol, cBg, cBdr := "app OFF", colWarn, colWarnBg, colWarnBdr
 		if m.CompanionRunning {
 			cTxt, cCol, cBg, cBdr = "app ON", colOK, colOKBg, colOKBdr
 		}
-		a.drawPill(px, r2Y, cTxt, cCol, cBg, cBdr)
+		px += a.drawPill(px, r2Y, cTxt, cCol, cBg, cBdr) + a.dp(5)
+	}
+	if m.IsCustom {
+		px += a.drawPill(px, r2Y, "custom", colAccent, colCardElev, colBorder) + a.dp(5)
+	}
+	if m.AutoRestart {
+		a.drawPill(px, r2Y, "auto-rst", colOK, colOKBg, colOKBdr)
 	}
 
 	// Row 3: Endpoint box + Copy
@@ -1632,6 +1802,7 @@ func (a *App) drawMatrix(x, y, w int32, snap backend.LiveSnapshot) int32 {
 			a.drawBtnRect("mtx:cell:"+e.ID+"::"+hd.ID, cx+a.dp(3), ry+a.dp(5), colW-a.dp(6), rowH-a.dp(10), ct, fg, bg, bdr, true)
 		}
 		a.drawBtnRect("mtx:sync:"+e.ID, x+w-pad-syncW+a.dp(2), ry+a.dp(5), syncW-a.dp(2), rowH-a.dp(10), "Sync", colTextSec, colNone, colNone, true)
+		a.addHit("mtx:diff:"+e.ID, gdi.WinRect{Left: x + pad, Top: ry, Right: rightStart - a.dp(4), Bottom: ry + rowH}, true)
 		ry += rowH
 	}
 	y += cardH + a.dp(8)
@@ -1670,8 +1841,9 @@ func (a *App) drawTunnel(x, y, w int32, snap backend.LiveSnapshot) int32 {
 	}
 	y += ch + a.dp(10)
 
-	s.DrawText("Ingress Rules", gdi.WinRect{Left: x, Top: y, Right: x + w, Bottom: y + a.dp(20)}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
-	y += a.dp(25)
+	s.DrawText("Ingress Rules", gdi.WinRect{Left: x, Top: y, Right: x + w - a.dp(100), Bottom: y + a.dp(22)}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
+	a.drawBtnRight(x+w, y+a.dp(11), "tunnel:add_rule", "+ Add Rule", colOK, colOKBg, colOKBdr, true)
+	y += a.dp(28)
 
 	for _, r := range t.Rules {
 		sLbl, sCol, sBg, sBdr := "Path-Locked", colOK, colOKBg, colOKBdr
@@ -1693,7 +1865,33 @@ func (a *App) drawTunnel(x, y, w int32, snap backend.LiveSnapshot) int32 {
 		y += rcH + a.dp(8)
 	}
 
+	// Active Wrap Proxies (only shows listener banner truthfully based on enabled rules)
+	activeWrap := 0
+	for _, wr := range snap.WrapRules {
+		if wr.Enabled {
+			activeWrap++
+		}
+	}
+	if activeWrap > 0 {
+		s.DrawText("Wrapped HTTP Proxies (PIN-Gated)", gdi.WinRect{Left: x, Top: y, Right: x + w, Bottom: y + a.dp(20)}, fontSans, a.sp(12), fwSemi, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
+		y += a.dp(24)
+		for _, wr := range snap.WrapRules {
+			if !wr.Enabled {
+				continue
+			}
+			wh := a.dp(46)
+			s.FillBorderedRoundRect(x, y, w, wh, a.dp(10), colCard, colOKBdr)
+			s.DrawText(fmt.Sprintf("%s · 127.0.0.1:%d", wr.ID, wr.ListenPort), gdi.WinRect{Left: x + pad, Top: y + a.dp(7), Right: x + w - a.dp(82), Bottom: y + a.dp(24)}, fontSans, a.sp(11.5), fwSemi, colOK, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+			s.DrawText("→ "+wr.UpstreamURL, gdi.WinRect{Left: x + pad, Top: y + a.dp(24), Right: x + w - a.dp(82), Bottom: y + a.dp(40)}, fontMono, a.sp(9.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
+			a.drawBtnRight(x+w-pad, y+wh/2, "wrap:disable:"+wr.ID, "Disable", colDanger, colDangerBg, colDangerBdr, true)
+			y += wh + a.dp(6)
+		}
+	}
+
 	secMsg := "Security verified: Zero localhost admin ports exposed. MCPSense runs without any HTTP listener."
+	if activeWrap > 0 {
+		secMsg = fmt.Sprintf("Security active: %d loopback-only PIN proxy listener(s) on 127.0.0.1; zero admin ports exposed.", activeWrap)
+	}
 	_, sh := s.MeasureText(secMsg, fontSans, a.sp(10.5), fwNorm, w-pad*2, gdi.DTWordBreak)
 	bh := sh + a.dp(16)
 	s.FillBorderedRoundRect(x, y, w, bh, a.dp(10), colOKBg, colOKBdr)
@@ -1733,7 +1931,12 @@ func (a *App) drawLogs(x, y, w int32, snap backend.LiveSnapshot) int32 {
 
 	fh := a.dp(26)
 	lx := a.drawFilterBtnLeft(x, y+fh/2, "logs:mcp:fc", "FigCraft", a.logMCP == "figcraft-gatekeeper")
-	a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:harn", "HARN", a.logMCP == "harn")
+	lx = a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:harn", "HARN", a.logMCP == "harn")
+	for _, m := range snap.Owned {
+		if m.IsCustom {
+			lx = a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:custom:"+m.ID, m.ID, a.logMCP == m.ID)
+		}
+	}
 	rr := x + w
 	for _, lvl := range []string{"ERR", "WARN", "INFO", "ALL"} {
 		rr = a.drawFilterBtnRight(rr, y+fh/2, "logs:lvl:"+lvl, lvl, a.logLevel == lvl) - a.dp(3)
@@ -1743,6 +1946,8 @@ func (a *App) drawLogs(x, y, w int32, snap backend.LiveSnapshot) int32 {
 	entries := snap.FigcraftLogs
 	if a.logMCP == "harn" {
 		entries = snap.HarnLogs
+	} else if cl, ok := snap.CustomLogs[a.logMCP]; ok {
+		entries = cl
 	}
 	type logRow struct {
 		ts, lvl, msg string
@@ -1784,145 +1989,6 @@ func (a *App) drawLogs(x, y, w int32, snap backend.LiveSnapshot) int32 {
 		ly += r.h
 	}
 	return y + totalH
-}
-
-func (a *App) drawModal(w, h int32, snap backend.LiveSnapshot) {
-	s := a.surf
-	s.FillRect(0, 0, w, h, colOverlayBg)
-	mw := w - a.dp(44)
-	pad := a.dp(16)
-	mx := (w - mw) / 2
-
-	switch a.modalKind {
-	case modalInspect:
-		ext := a.findExt(snap, a.modalMCPID)
-		if ext == nil {
-			a.modalKind = modalNone
-			return
-		}
-		_, th := s.MeasureText(ext.Target, fontMono, a.sp(10), fwNorm, mw-pad*2-a.dp(16), gdi.DTWordBreak|gdi.DTEditControl)
-		boxH := th + a.dp(14)
-		mh := a.dp(120) + boxH
-		my := (h - mh) / 2
-		s.FillBorderedRoundRect(mx, my, mw, mh, a.dp(12), gdi.RGB(0x101616), colBorderStr)
-		s.DrawText(ext.Name, gdi.WinRect{Left: mx + pad, Top: my + pad, Right: mx + mw - a.dp(62), Bottom: my + pad + a.dp(24)}, fontSans, a.sp(14), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-		a.drawBtnRight(mx+mw-pad, my+pad+a.dp(11), "modal:close", "Esc", colTextSec, colNone, colNone, false)
-		s.DrawText("Transport: "+ext.Transport+"   ·   Health: "+ext.Health, gdi.WinRect{Left: mx + pad, Top: my + a.dp(44), Right: mx + mw - pad, Bottom: my + a.dp(62)}, fontSans, a.sp(11), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine)
-		by := my + a.dp(66)
-		s.FillBorderedRoundRect(mx+pad, by, mw-pad*2, boxH, a.dp(8), colInset, colBorder)
-		s.DrawText(ext.Target, gdi.WinRect{Left: mx + pad + a.dp(8), Top: by + a.dp(7), Right: mx + mw - pad - a.dp(8), Bottom: by + boxH - a.dp(7)}, fontMono, a.sp(10), fwNorm, colAccent, gdi.DTLeft|gdi.DTWordBreak|gdi.DTEditControl)
-		secTxt := "Secrets: None detected"
-		if ext.HasSecretEnv {
-			secTxt = "Secrets: •••••• (masked)"
-		}
-		s.DrawText(secTxt, gdi.WinRect{Left: mx + pad, Top: by + boxH + a.dp(8), Right: mx + mw - pad, Bottom: by + boxH + a.dp(26)}, fontSans, a.sp(10.5), fwNorm, colTextMuted, gdi.DTLeft|gdi.DTSingleLine)
-		btnY := my + mh - a.dp(26)
-		a.drawBtnLeft(mx+pad, btnY, "modal:open_uninstall", "Uninstall MCP", colDanger, colDangerBg, colDangerBdr, false)
-		rx := a.drawBtnRight(mx+mw-pad, btnY, "modal:open_matrix", "Open Matrix", colOK, colOKBg, colOKBdr, false)
-		a.drawBtnRight(rx-a.dp(6), btnY, "modal:close", "Close", colTextSec, colNone, colNone, false)
-
-	case modalUninstall:
-		ext := a.findExt(snap, a.modalMCPID)
-		if ext == nil {
-			a.modalKind = modalNone
-			return
-		}
-		mh := a.dp(178)
-		my := (h - mh) / 2
-		s.FillBorderedRoundRect(mx, my, mw, mh, a.dp(12), gdi.RGB(0x101616), colBorderStr)
-		s.DrawText("Uninstall "+ext.Name+"?", gdi.WinRect{Left: mx + pad, Top: my + pad, Right: mx + mw - pad, Bottom: my + pad + a.dp(24)}, fontSans, a.sp(14), fwSemi, colDanger, gdi.DTLeft|gdi.DTSingleLine)
-		s.FillBorderedRoundRect(mx+pad, my+a.dp(46), mw-pad*2, a.dp(42), a.dp(8), colWarnBg, colWarnBdr)
-		s.DrawText("Removes "+ext.ID+" from all AI client JSON configs (.bak & Undo saved first).", gdi.WinRect{Left: mx + pad + a.dp(9), Top: my + a.dp(52), Right: mx + mw - pad - a.dp(9), Bottom: my + a.dp(84)}, fontSans, a.sp(10.5), fwNorm, colWarn, gdi.DTLeft|gdi.DTWordBreak)
-		if ext.RemovableDir == "" {
-			s.DrawText("Target is outside watch folders — config entries only.", gdi.WinRect{Left: mx + pad, Top: my + a.dp(100), Right: mx + mw - pad, Bottom: my + a.dp(124)}, fontSans, a.sp(10.5), fwNorm, colTextMuted, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
-		} else {
-			cbX, cbY, cbSz := mx+pad, my+a.dp(104), a.dp(16)
-			cbBg, cbBdr := colInset, colBorderStr
-			if a.delFolder {
-				cbBg, cbBdr = colDanger, colDanger
-			}
-			s.FillBorderedRoundRect(cbX, cbY, cbSz, cbSz, a.dp(4), cbBg, cbBdr)
-			if a.delFolder {
-				s.DrawText("✓", gdi.WinRect{Left: cbX, Top: cbY, Right: cbX + cbSz, Bottom: cbY + cbSz}, fontSans, a.sp(11), fwBold, colShell, gdi.DTCenter|gdi.DTVCenter|gdi.DTSingleLine)
-			}
-			s.DrawText("Also delete "+ext.RemovableDir, gdi.WinRect{Left: cbX + cbSz + a.dp(8), Top: cbY - a.dp(2), Right: mx + mw - pad, Bottom: cbY + cbSz + a.dp(2)}, fontSans, a.sp(10.5), fwNorm, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine|gdi.DTEndEllipsis)
-			a.addHit("modal:toggle_del", gdi.WinRect{Left: cbX, Top: cbY - a.dp(4), Right: mx + mw - pad, Bottom: cbY + cbSz + a.dp(4)}, false)
-		}
-		btnY := my + mh - a.dp(26)
-		rx := a.drawBtnRight(mx+mw-pad, btnY, "modal:confirm_uninstall", "Uninstall", colDanger, colDangerBg, colDangerBdr, false)
-		a.drawBtnRight(rx-a.dp(6), btnY, "modal:close", "Cancel", colTextSec, colNone, colNone, false)
-
-	case modalConfig:
-		var target *backend.OwnedMCP
-		for i := range snap.Owned {
-			if snap.Owned[i].ID == a.modalMCPID {
-				target = &snap.Owned[i]
-			}
-		}
-		if target == nil {
-			a.modalKind = modalNone
-			return
-		}
-		if target.ID == "figcraft-gatekeeper" {
-			mh := a.dp(196)
-			my := (h - mh) / 2
-			s.FillBorderedRoundRect(mx, my, mw, mh, a.dp(12), gdi.RGB(0x101616), colBorderStr)
-			s.DrawText(target.Name+" Config", gdi.WinRect{Left: mx + pad, Top: my + pad, Right: mx + mw - a.dp(62), Bottom: my + pad + a.dp(24)}, fontSans, a.sp(14), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-			a.drawBtnRight(mx+mw-pad, my+pad+a.dp(11), "modal:close", "Esc", colTextSec, colNone, colNone, false)
-			s.DrawText("APPROVAL_MODE (saves gatekeeper.env + restarts):", gdi.WinRect{Left: mx + pad, Top: my + a.dp(44), Right: mx + mw - pad, Bottom: my + a.dp(62)}, fontSans, a.sp(10.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine)
-			bx := mx + pad
-			for _, m := range []string{"per_chat", "oauth_once", "write_guard"} {
-				fg, bg, bdr := colTextSec, colNone, colNone
-				if target.ApprovalMode == m {
-					fg, bg, bdr = colTextPri, colCardElev, colBorderStr
-				}
-				bx = a.drawBtnLeft(bx, my+a.dp(79), "cfg:mode:"+m, m, fg, bg, bdr, false) + a.dp(5)
-			}
-			envTxt := fmt.Sprintf("PUBLIC_URL=%s\r\nGATEKEEPER_PORT=%s  ADMIN_PORT=%s\r\nFIGCRAFT_ROOT=%s\r\nIDLE_LOCK_MINUTES=%s  SESSION_TTL_MINUTES=%s",
-				target.Env["PUBLIC_URL"], target.Env["GATEKEEPER_PORT"], target.Env["ADMIN_PORT"],
-				target.Env["FIGCRAFT_ROOT"], target.Env["IDLE_LOCK_MINUTES"], target.Env["SESSION_TTL_MINUTES"])
-			s.FillBorderedRoundRect(mx+pad, my+a.dp(102), mw-pad*2, a.dp(76), a.dp(8), colInset, colBorder)
-			s.DrawText(envTxt, gdi.WinRect{Left: mx + pad + a.dp(8), Top: my + a.dp(110), Right: mx + mw - pad - a.dp(8), Bottom: my + a.dp(174)}, fontMono, a.sp(9.5), fwNorm, colTextSec, gdi.DTLeft|gdi.DTWordBreak)
-		} else {
-			mh := a.dp(132)
-			my := (h - mh) / 2
-			s.FillBorderedRoundRect(mx, my, mw, mh, a.dp(12), gdi.RGB(0x101616), colBorderStr)
-			s.DrawText(target.Name, gdi.WinRect{Left: mx + pad, Top: my + pad, Right: mx + mw - a.dp(62), Bottom: my + pad + a.dp(24)}, fontSans, a.sp(14), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-			a.drawBtnRight(mx+mw-pad, my+pad+a.dp(11), "modal:close", "Esc", colTextSec, colNone, colNone, false)
-			s.DrawText("Data Dir: "+target.DataDir, gdi.WinRect{Left: mx + pad, Top: my + a.dp(48), Right: mx + mw - pad, Bottom: my + a.dp(68)}, fontSans, a.sp(11), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
-			s.DrawText("DB: "+target.DBPath, gdi.WinRect{Left: mx + pad, Top: my + a.dp(70), Right: mx + mw - pad, Bottom: my + a.dp(90)}, fontSans, a.sp(11), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine|gdi.DTEndEllipsis)
-			s.DrawText(fmt.Sprintf("eager flag (agy-cli): %v", target.EagerMode), gdi.WinRect{Left: mx + pad, Top: my + a.dp(92), Right: mx + mw - pad, Bottom: my + a.dp(112)}, fontSans, a.sp(11), fwNorm, colTextSec, gdi.DTLeft|gdi.DTSingleLine)
-		}
-
-	case modalHub:
-		wfTxt := "Watch folders: " + strings.Join(a.be.Config().WatchFolders, ", ")
-		_, wfh := s.MeasureText(wfTxt, fontSans, a.sp(10), fwNorm, mw-pad*2, gdi.DTWordBreak)
-		mh := a.dp(158) + wfh
-		my := (h - mh) / 2
-		s.FillBorderedRoundRect(mx, my, mw, mh, a.dp(12), gdi.RGB(0x101616), colBorderStr)
-		s.DrawText("MCPSense Settings", gdi.WinRect{Left: mx + pad, Top: my + pad, Right: mx + mw - a.dp(62), Bottom: my + pad + a.dp(24)}, fontSans, a.sp(14), fwSemi, colTextPri, gdi.DTLeft|gdi.DTSingleLine)
-		a.drawBtnRight(mx+mw-pad, my+pad+a.dp(11), "modal:close", "Esc", colTextSec, colNone, colNone, false)
-
-		focusTxt := "OFF"
-		if snap.AutoFocusPin {
-			focusTxt = "ON"
-		}
-		muteTxt := "OFF"
-		if snap.SoundMuted {
-			muteTxt = "ON"
-		}
-		s.DrawText("Auto-focus popup on PIN", gdi.WinRect{Left: mx + pad, Top: my + a.dp(48), Right: mx + mw - a.dp(70), Bottom: my + a.dp(74)}, fontSans, a.sp(11.5), fwNorm, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
-		a.drawBtnRight(mx+mw-pad, my+a.dp(61), "hub:toggle_focus", focusTxt, colOK, colOKBg, colOKBdr, false)
-		s.DrawText("Mute PIN chime", gdi.WinRect{Left: mx + pad, Top: my + a.dp(78), Right: mx + mw - a.dp(70), Bottom: my + a.dp(104)}, fontSans, a.sp(11.5), fwNorm, colTextPri, gdi.DTLeft|gdi.DTVCenter|gdi.DTSingleLine)
-		a.drawBtnRight(mx+mw-pad, my+a.dp(91), "hub:toggle_mute", muteTxt, colTextPri, colCardElev, colBorder, false)
-
-		autoTxt, autoCol := "Autostart: Not registered", colWarn
-		if snap.Autostart {
-			autoTxt, autoCol = "Autostart: Active (HKCU Run)", colOK
-		}
-		a.drawPill(mx+pad, my+a.dp(122), autoTxt, autoCol, colCardElev, colBorder)
-		s.DrawText(wfTxt, gdi.WinRect{Left: mx + pad, Top: my + a.dp(142), Right: mx + mw - pad, Bottom: my + mh - a.dp(10)}, fontSans, a.sp(10), fwNorm, colTextMuted, gdi.DTLeft|gdi.DTWordBreak)
-	}
 }
 
 func (a *App) drawToast(w, h int32) {

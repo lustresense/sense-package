@@ -25,6 +25,7 @@ type FigcraftConfig struct {
 	TunnelConfig string `toml:"tunnel_config"`
 	LogOut       string `toml:"log_out"`
 	LogErr       string `toml:"log_err"`
+	AutoRestart  bool   `toml:"auto_restart"`
 }
 
 type HarnConfig struct {
@@ -32,18 +33,50 @@ type HarnConfig struct {
 	CompanionExe string `toml:"companion_exe"`
 	DataDir      string `toml:"data_dir"`
 	DBPath       string `toml:"db_path"`
+	AutoRestart  bool   `toml:"auto_restart"`
+}
+
+type CustomOwnedMCP struct {
+	ID          string   `toml:"id"`
+	Name        string   `toml:"name"`
+	Command     string   `toml:"command"`
+	Args        []string `toml:"args,omitempty"`
+	Cwd         string   `toml:"cwd,omitempty"`
+	HealthURL   string   `toml:"health_url,omitempty"`
+	AutoStart   bool     `toml:"auto_start,omitempty"`
+	AutoRestart bool     `toml:"auto_restart,omitempty"`
+}
+
+type ExternalMeta struct {
+	Alias    string   `toml:"alias,omitempty"`
+	Category string   `toml:"category,omitempty"`
+	RiskTags []string `toml:"risk_tags,omitempty"`
+	Note     string   `toml:"note,omitempty"`
+}
+
+type WrapRule struct {
+	ID             string `toml:"id"`
+	UpstreamURL    string `toml:"upstream_url"`
+	ListenPort     uint16 `toml:"listen_port"`
+	TunnelHostname string `toml:"tunnel_hostname,omitempty"`
+	TunnelPath     string `toml:"tunnel_path,omitempty"`
+	Enabled        bool   `toml:"enabled"`
 }
 
 type AppConfig struct {
-	Port          uint16         `toml:"port"`
-	SoundMuted    bool           `toml:"sound_muted"`
-	AutoFocusPin  bool           `toml:"auto_focus_pin"`
-	LogBufferSize int            `toml:"log_buffer_size"`
-	WindowWidth   int            `toml:"window_width"`
-	WindowHeight  int            `toml:"window_height"`
-	WatchFolders  []string       `toml:"watch_folders"`
-	Figcraft      FigcraftConfig `toml:"figcraft"`
-	Harn          HarnConfig     `toml:"harn"`
+	Port           uint16                  `toml:"port"`
+	SoundMuted     bool                    `toml:"sound_muted"`
+	AutoFocusPin   bool                    `toml:"auto_focus_pin"`
+	LogBufferSize  int                     `toml:"log_buffer_size"`
+	WindowWidth    int                     `toml:"window_width"`
+	WindowHeight   int                     `toml:"window_height"`
+	WatchFolders   []string                `toml:"watch_folders"`
+	HiddenExternal []string                `toml:"hidden_external,omitempty"`
+	CustomOwned    []CustomOwnedMCP        `toml:"custom_owned,omitempty"`
+	ExternalMeta   map[string]ExternalMeta `toml:"external_meta,omitempty"`
+	WrapRules      []WrapRule              `toml:"wrap_rules,omitempty"`
+	Figcraft       FigcraftConfig          `toml:"figcraft"`
+	Harn           HarnConfig              `toml:"harn"`
 }
 
 func Default() AppConfig {
@@ -212,6 +245,85 @@ func CheckAutostartEnabled() bool {
 		}
 	}
 	return false
+}
+
+const (
+	autostartRunKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
+	autostartRunValue = "MCPSense"
+)
+
+func SetAutostartEnabled(enable bool, exePath string) error {
+	if !enable {
+		k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.SET_VALUE)
+		if err != nil {
+			if err == registry.ErrNotExist {
+				return nil
+			}
+			return err
+		}
+		defer k.Close()
+		if err := k.DeleteValue(autostartRunValue); err != nil && err != registry.ErrNotExist {
+			return err
+		}
+		return nil
+	}
+
+	cleaned := strings.TrimSpace(exePath)
+	cleaned = strings.Trim(cleaned, `"`)
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" {
+		return fmt.Errorf("exePath is required to enable autostart")
+	}
+	if strings.ContainsAny(cleaned, "\r\n\x00\"") {
+		return fmt.Errorf("exePath contains invalid characters")
+	}
+
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, autostartRunKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue(autostartRunValue, `"`+cleaned+`"`)
+}
+
+func IsDriveRoot(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if trimmed == `\` || trimmed == `/` {
+		return true
+	}
+	noTrail := strings.TrimRight(trimmed, `\/`)
+	if len(noTrail) == 2 && noTrail[1] == ':' && isASCIIAlpha(noTrail[0]) {
+		return true
+	}
+	cleaned := filepath.Clean(trimmed)
+	if cleaned == `\` || cleaned == `/` {
+		return true
+	}
+	if vol := filepath.VolumeName(cleaned); vol != "" {
+		rest := strings.TrimPrefix(cleaned, vol)
+		if rest == "" || rest == `\` || rest == `/` || rest == "." {
+			return true
+		}
+	}
+	if abs, err := filepath.Abs(cleaned); err == nil {
+		if vol := filepath.VolumeName(abs); vol != "" {
+			rest := strings.TrimPrefix(abs, vol)
+			if rest == "" || rest == `\` || rest == `/` {
+				return true
+			}
+		}
+		if filepath.Dir(abs) == abs {
+			return true
+		}
+	}
+	return false
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 func NowSecs() int64 {

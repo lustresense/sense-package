@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -196,4 +197,108 @@ func StopByName(imageName string) error {
 		}
 	}
 	return nil
+}
+
+// Custom owned MCP child process tracking (in-process PID table).
+var (
+	customMu   sync.Mutex
+	customPIDs = map[string]uint32{}
+)
+
+func isPIDAlive(pid uint32) bool {
+	if pid == 0 {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if err := windows.GetExitCodeProcess(h, &code); err != nil {
+		return false
+	}
+	const stillActive = 259
+	return code == stillActive
+}
+
+func StartCustom(id, command string, args []string, cwd string) (uint32, error) {
+	if id == "" || strings.TrimSpace(command) == "" {
+		return 0, fmt.Errorf("id and command are required")
+	}
+	customMu.Lock()
+	if old := customPIDs[id]; isPIDAlive(old) {
+		customMu.Unlock()
+		return old, nil
+	}
+	customMu.Unlock()
+
+	exePath := command
+	if _, err := os.Stat(exePath); err != nil {
+		if resolved, err2 := exec.LookPath(command); err2 == nil {
+			exePath = resolved
+		} else {
+			return 0, fmt.Errorf("executable not found: %s", command)
+		}
+	}
+	cmd := exec.Command(exePath, args...)
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := uint32(cmd.Process.Pid)
+	customMu.Lock()
+	customPIDs[id] = pid
+	customMu.Unlock()
+	go func() {
+		_ = cmd.Wait()
+		customMu.Lock()
+		if customPIDs[id] == pid {
+			delete(customPIDs, id)
+		}
+		customMu.Unlock()
+	}()
+	return pid, nil
+}
+
+func StopCustom(id string) error {
+	customMu.Lock()
+	pid := customPIDs[id]
+	delete(customPIDs, id)
+	customMu.Unlock()
+	if !isPIDAlive(pid) {
+		return nil
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return windows.TerminateProcess(h, 0)
+}
+
+func CustomStats(id string) *ProcInfo {
+	customMu.Lock()
+	pid := customPIDs[id]
+	customMu.Unlock()
+	if !isPIDAlive(pid) {
+		return nil
+	}
+	ram, up := queryProcessStats(pid)
+	return &ProcInfo{PID: pid, RAMMB: ram, UptimeSecs: up}
+}
+
+func StopAllCustom() {
+	customMu.Lock()
+	ids := make([]string, 0, len(customPIDs))
+	for id := range customPIDs {
+		ids = append(ids, id)
+	}
+	customMu.Unlock()
+	for _, id := range ids {
+		_ = StopCustom(id)
+	}
 }

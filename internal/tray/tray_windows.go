@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -36,6 +37,13 @@ const (
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
 	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifInfo    = 0x00000001
+	niifWarning = 0x00000002
+	niifNoSound = 0x00000010
+
+	mbIconAsterisk = 0x00000040
 
 	mfString    = 0x00000000
 	mfSeparator = 0x00000800
@@ -58,6 +66,7 @@ var (
 	modShell32  = windows.NewLazySystemDLL("shell32.dll")
 
 	procGetModuleHandleW = modKernel32.NewProc("GetModuleHandleW")
+	procBeep             = modKernel32.NewProc("Beep")
 
 	procRegisterClassExW      = modUser32.NewProc("RegisterClassExW")
 	procCreateWindowExW       = modUser32.NewProc("CreateWindowExW")
@@ -74,6 +83,7 @@ var (
 	procGetCursorPos          = modUser32.NewProc("GetCursorPos")
 	procSetForegroundWindow   = modUser32.NewProc("SetForegroundWindow")
 	procCreateIconFromResEx   = modUser32.NewProc("CreateIconFromResourceEx")
+	procMessageBeep           = modUser32.NewProc("MessageBeep")
 	procShellNotifyIconW      = modShell32.NewProc("Shell_NotifyIconW")
 )
 
@@ -131,7 +141,10 @@ type Tray struct {
 	onEvent     func(Event)
 }
 
-var globalTray *Tray
+var (
+	globalTray *Tray
+	chimeMu    sync.Mutex
+)
 
 func createIconFromPNG(png []byte) uintptr {
 	if len(png) == 0 {
@@ -149,19 +162,34 @@ func createIconFromPNG(png []byte) uintptr {
 	return h
 }
 
-func setTip(dst *[128]uint16, s string) {
+func setUTF16Buf(dst []uint16, s string) {
 	for i := range dst {
 		dst[i] = 0
 	}
-	u16, err := syscall.UTF16FromString(s)
-	if err != nil {
+	if len(dst) <= 1 {
 		return
 	}
+	runes := make([]rune, 0, len(s))
+	for _, r := range s {
+		if r == 0 {
+			continue
+		}
+		runes = append(runes, r)
+	}
+	u16 := utf16.Encode(runes)
 	n := len(u16)
 	if n > len(dst)-1 {
 		n = len(dst) - 1
+		// Avoid splitting a UTF-16 surrogate pair.
+		if n > 0 && u16[n-1] >= 0xD800 && u16[n-1] <= 0xDBFF {
+			n--
+		}
 	}
 	copy(dst[:n], u16[:n])
+}
+
+func setTip(dst *[128]uint16, s string) {
+	setUTF16Buf(dst[:], s)
 }
 
 func Start(okPNG, pendingPNG, lockedPNG []byte, onEvent func(Event)) *Tray {
@@ -238,6 +266,47 @@ func (t *Tray) SetState(kind, tooltip string) {
 	setTip(&t.nid.szTip, tooltip)
 	t.nid.uFlags = nifIcon | nifTip
 	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&t.nid)))
+}
+
+// Notify displays a Windows tray balloon notification without altering the tray icon or tooltip.
+func (t *Tray) Notify(title, msg string, warn bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.hwnd == 0 {
+		return
+	}
+	nid := t.nid
+	nid.uFlags = nifInfo
+	setUTF16Buf(nid.szInfoTitle[:], title)
+	setUTF16Buf(nid.szInfo[:], msg)
+	flags := uint32(niifInfo | niifNoSound)
+	if warn {
+		flags = niifWarning | niifNoSound
+	}
+	nid.dwInfoFlags = flags
+	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
+// PlayChime plays a short, soft non-blocking alert chime via Win32 Beep, falling back to MessageBeep.
+func PlayChime() {
+	go func() {
+		if !chimeMu.TryLock() {
+			return
+		}
+		defer chimeMu.Unlock()
+		r1, _, _ := procBeep.Call(880, 80)
+		if r1 == 0 {
+			_, _, _ = procMessageBeep.Call(mbIconAsterisk)
+			return
+		}
+		r2, _, _ := procBeep.Call(1175, 110)
+		if r2 == 0 {
+			_, _, _ = procMessageBeep.Call(mbIconAsterisk)
+		}
+	}()
 }
 
 func (t *Tray) Close() {
