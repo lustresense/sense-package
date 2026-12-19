@@ -151,34 +151,36 @@ func main() {
 	})
 	defer trayIcon.Close()
 
-	// Lightweight background watcher: monitors Gatekeeper PIN requests + auto-calibrates MCPs
+	// Lightweight background watcher: monitors Gatekeeper PINs every 2s (zero disk/subprocess),
+	// and runs full harness auto-calibrate once every 30s or when manually requested.
 	lastPending := 0
 	lastLocked := false
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	calTicker := time.NewTicker(30 * time.Second)
+	defer calTicker.Stop()
 
-	checkOnce := func(manual bool) {
-		snap := be.Snapshot(manual)
-		pending := snap.PendingTotal()
-		if pending != lastPending || snap.Locked != lastLocked {
+	updateTray := func(pending int, locked bool, autoFocus bool) {
+		if pending != lastPending || locked != lastLocked {
 			switch {
 			case pending > 0:
 				trayIcon.SetState("pending", fmt.Sprintf("MCPSense — %d pending PIN approval", pending))
-				if pending > lastPending && snap.AutoFocusPin {
+				if pending > lastPending && autoFocus {
 					launchUI(dir)
 				}
-			case snap.Locked:
+			case locked:
 				trayIcon.SetState("locked", "MCPSense — LOCKED")
 			default:
 				trayIcon.SetState("ok", "MCPSense — Running in background")
 			}
 			lastPending = pending
-			lastLocked = snap.Locked
+			lastLocked = locked
 		}
 	}
 
 	// Initial pass
-	checkOnce(false)
+	snap := be.Snapshot(false)
+	updateTray(snap.PendingTotal(), snap.Locked, snap.AutoFocusPin)
 	debug.FreeOSMemory()
 
 	for {
@@ -186,9 +188,14 @@ func main() {
 		case <-done:
 			return
 		case <-ticker.C:
-			checkOnce(false)
+			p, l, af := be.WatchPINs()
+			updateTray(p, l, af)
+		case <-calTicker.C:
+			s := be.Snapshot(false)
+			updateTray(s.PendingTotal(), s.Locked, s.AutoFocusPin)
 		case manual := <-refreshNow:
-			checkOnce(manual)
+			s := be.Snapshot(manual)
+			updateTray(s.PendingTotal(), s.Locked, s.AutoFocusPin)
 		}
 	}
 }

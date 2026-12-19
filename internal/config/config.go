@@ -11,6 +11,7 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+	"golang.org/x/sys/windows/registry"
 )
 
 type FigcraftConfig struct {
@@ -196,10 +197,12 @@ func FormatDuration(secs int64) string {
 }
 
 func CheckAutostartEnabled() bool {
-	cmd := exec.Command("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "MCPSense")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err := cmd.Run(); err == nil {
-		return true
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.QUERY_VALUE); err == nil {
+		_, _, err2 := k.GetStringValue("MCPSense")
+		_ = k.Close()
+		if err2 == nil {
+			return true
+		}
 	}
 	for _, name := range []string{"MCPSense", "FigCraftMCPGatekeeper"} {
 		cmd := exec.Command("schtasks", "/Query", "/TN", name)

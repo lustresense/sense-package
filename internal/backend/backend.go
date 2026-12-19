@@ -115,11 +115,15 @@ type Backend struct {
 	logs    *logs.Store
 	backups []discovery.BackupEntry
 
-	calInit    bool
-	calLastRun int64
-	knownIDs   map[string]bool
-	lastAdded  []string
-	lastRem    []string
+	calInit      bool
+	calLastRun   int64
+	knownIDs     map[string]bool
+	lastAdded    []string
+	lastRem      []string
+	discCache    *discovery.ScanResult
+	discCachedAt time.Time
+	autoCache    bool
+	autoCachedAt time.Time
 }
 
 func New(baseDir string) *Backend {
@@ -159,10 +163,70 @@ func int64Field(m map[string]any, k string) int64 {
 	return 0
 }
 
+func (b *Backend) invalidateDiscoveryCache() {
+	b.mu.Lock()
+	b.discCache = nil
+	b.mu.Unlock()
+}
+
+// WatchPINs is a zero-disk, zero-subprocess check for the headless background daemon.
+// It only queries Gatekeeper's loopback /api/state to detect pending PIN approvals or lock state.
+func (b *Backend) WatchPINs() (pending int, locked bool, autoFocus bool) {
+	cfg := b.Config()
+	autoFocus = cfg.AutoFocusPin
+	gkState := gatekeeper.FetchState(cfg.Figcraft.AdminURL)
+	if gkState == nil {
+		return 0, false, autoFocus
+	}
+	locked = boolField(gkState, "locked")
+	if arr, ok := gkState["pending_oauth"].([]any); ok {
+		pending += len(arr)
+	}
+	if arr, ok := gkState["pending_calls"].([]any); ok {
+		pending += len(arr)
+	}
+	return pending, locked, autoFocus
+}
+
+func (b *Backend) cachedAutostart() bool {
+	b.mu.Lock()
+	if !b.autoCachedAt.IsZero() && time.Since(b.autoCachedAt) < 60*time.Second {
+		v := b.autoCache
+		b.mu.Unlock()
+		return v
+	}
+	b.mu.Unlock()
+
+	v := config.CheckAutostartEnabled()
+	b.mu.Lock()
+	b.autoCache = v
+	b.autoCachedAt = time.Now()
+	b.mu.Unlock()
+	return v
+}
+
+func (b *Backend) cachedDiscovery(watchFolders []string, force bool) (discovery.ScanResult, bool) {
+	b.mu.Lock()
+	if !force && b.discCache != nil && time.Since(b.discCachedAt) < 15*time.Second {
+		res := *b.discCache
+		b.mu.Unlock()
+		return res, false
+	}
+	b.mu.Unlock()
+
+	res := discovery.ScanHarnesses(watchFolders)
+	b.mu.Lock()
+	copyRes := res
+	b.discCache = &copyRes
+	b.discCachedAt = time.Now()
+	b.mu.Unlock()
+	return res, true
+}
+
 func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 	cfg := b.Config()
 	procs := processes.TakeSnapshot()
-	disc := discovery.ScanHarnesses(cfg.WatchFolders)
+	disc, scanned := b.cachedDiscovery(cfg.WatchFolders, manualCal)
 	gkState := gatekeeper.FetchState(cfg.Figcraft.AdminURL)
 	gkAlive := gkState != nil || procs.FigCraftGatekeeper != nil
 
@@ -193,7 +257,9 @@ func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 		sort.Strings(removed)
 	}
 	b.calInit = true
-	b.calLastRun = config.NowSecs()
+	if scanned || manualCal {
+		b.calLastRun = config.NowSecs()
+	}
 	b.knownIDs = curIDs
 	if len(added) > 0 || len(removed) > 0 || manualCal {
 		b.lastAdded = added
@@ -321,7 +387,7 @@ func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 
 	return LiveSnapshot{
 		Locked:       locked,
-		Autostart:    config.CheckAutostartEnabled(),
+		Autostart:    b.cachedAutostart(),
 		SoundMuted:   cfg.SoundMuted,
 		AutoFocusPin: cfg.AutoFocusPin,
 		BackupCount:  bakCount,
@@ -494,6 +560,7 @@ func (b *Backend) ApplyMatrix(changes []discovery.HarnessChange) (int, error) {
 		return 0, err
 	}
 	b.pushBackup(bak)
+	b.invalidateDiscoveryCache()
 	b.logs.PushAudit("hub", "HARNESS_SYNC", "local-user", fmt.Sprintf("Applied %d change(s) (.bak saved)", n))
 	return n, nil
 }
@@ -512,6 +579,7 @@ func (b *Backend) UndoMatrix() (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	b.invalidateDiscoveryCache()
 	b.logs.PushAudit("hub", "HARNESS_UNDO", "local-user", fmt.Sprintf("Restored %d file(s)", restored))
 	return restored, nil
 }
@@ -522,6 +590,7 @@ func (b *Backend) UninstallMCP(id string, deleteFolder bool) (int, string, error
 		return 0, "", err
 	}
 	b.pushBackup(bak)
+	b.invalidateDiscoveryCache()
 	detail := fmt.Sprintf("Removed from %d client(s) (.bak saved)", removed)
 	if deletedDir != "" {
 		detail = fmt.Sprintf("Removed from %d client(s) & deleted %s", removed, deletedDir)

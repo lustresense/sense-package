@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -71,11 +72,13 @@ func main() {
 			func() { winutil.SnapBottomRight(hwnd.Load(), int32(winW), int32(winH)) },
 		)
 
-		view.SetSnapshot(be.Snapshot(false))
+		initialSnap := be.Snapshot(false)
+		view.SetSnapshot(initialSnap)
 
-		// Background live poller only while UI window is open
+		// Background live poller only while UI window is open; skip D3D11 redraw if snapshot unchanged.
 		go func() {
-			ticker := time.NewTicker(1500 * time.Millisecond)
+			prev := initialSnap
+			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
 			for {
 				manualCal := false
@@ -83,8 +86,12 @@ func main() {
 				case <-ticker.C:
 				case manualCal = <-refreshNow:
 				}
-				view.SetSnapshot(be.Snapshot(manualCal))
-				w.Invalidate()
+				next := be.Snapshot(manualCal)
+				if manualCal || !reflect.DeepEqual(prev, next) {
+					prev = next
+					view.SetSnapshot(next)
+					w.Invalidate()
+				}
 			}
 		}()
 
