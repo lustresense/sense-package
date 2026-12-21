@@ -1,0 +1,39 @@
+<svg width="320" height="320" viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bs-arch" x1="24" y1="240" x2="296" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="bs-star" x1="115" y1="16" x2="205" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="55%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Main 4-point Lustresense Star floating cleanly above the bridge -->
+  <path d="M160 16 C164 48 171 58 202 62 C171 66 164 76 160 108 C156 76 149 66 118 62 C149 58 156 48 160 16 Z" fill="url(#bs-star)"/>
+
+  <!-- Secondary Accent Sparkle Stars -->
+  <path d="M68 62 C70 76 74 80 88 82 C74 84 70 88 68 102 C66 88 62 84 48 82 C62 80 66 76 68 62 Z" fill="url(#bs-star)"/>
+  <path d="M252 62 C254 74 257 78 270 80 C257 82 254 86 252 98 C250 86 247 82 234 80 C247 78 250 74 252 62 Z" fill="url(#bs-star)"/>
+
+  <!-- Primary Bridge Arch -->
+  <path d="M38 228 C58 142 110 120 160 120 C210 120 262 142 282 228" stroke="url(#bs-arch)" stroke-width="22" stroke-linecap="round" fill="none"/>
+
+  <!-- Inner Resonance Cable Arc -->
+  <path d="M74 228 C92 172 126 158 160 158 C194 158 228 172 246 228" stroke="url(#bs-arch)" stroke-width="10" stroke-linecap="round" fill="none"/>
+
+  <!-- Suspension Vertical Cables -->
+  <line x1="112" y1="138" x2="112" y2="218" stroke="url(#bs-arch)" stroke-width="10" stroke-linecap="round"/>
+  <line x1="160" y1="126" x2="160" y2="218" stroke="url(#bs-arch)" stroke-width="10" stroke-linecap="round"/>
+  <line x1="208" y1="138" x2="208" y2="218" stroke="url(#bs-arch)" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Main Bridge Deck -->
+  <rect x="20" y="218" width="280" height="22" rx="11" fill="url(#bs-arch)"/>
+
+  <!-- Left & Right Bridge Piers -->
+  <rect x="44" y="236" width="22" height="48" rx="11" fill="url(#bs-arch)"/>
+  <rect x="254" y="236" width="22" height="48" rx="11" fill="url(#bs-arch)"/>
+</svg>

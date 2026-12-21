@@ -1,0 +1,29 @@
+1 ICON "../../assets/harnsense-white.ico"
+2 ICON "../../assets/harnsense-black.ico"
+3 ICON "../../assets/harnsense-color.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,2,2,0
+PRODUCTVERSION 1,2,2,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Lustresense"
+      VALUE "FileDescription", "HarnSense CLI & MCP Server"
+      VALUE "FileVersion", "1.2.2"
+      VALUE "InternalName", "harnsense"
+      VALUE "LegalCopyright", "Copyright (c) Lustresense"
+      VALUE "OriginalFilename", "harnsense.exe"
+      VALUE "ProductName", "HarnSense"
+      VALUE "ProductVersion", "1.2.2"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
