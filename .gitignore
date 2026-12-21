@@ -1,19 +1,32 @@
-# Compiled binaries & build artifacts
+# Build & packaging outputs
+dist/
+build/
+bin/
 *.exe
-*.pdb
-/target/
-/webview-data/
+*.dll
+*.so
+*.dylib
+*.deb
+*.syso
+*.zip
+*.tar.gz
+*.out
+*.test
 
-# Local runtime state & personal machine configuration
-/mcpsense.toml
-/logs/
-/tunnel.paused
+# Runtime logs, backups & local secrets
+logs/
 *.log
 *.bak
-*.mcpsense.tmp
-*.env
-!*.env.example
+.env
+.env.*
+mcpsense/mcpsense.toml
+harnsense/config.toml
 
-# OS / editor artifacts
+# OS & editor junk
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Note: hub.db sengaja TIDAK di-ignore agar tetap bisa di-track di repo ini.
