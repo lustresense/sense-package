@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -162,7 +163,6 @@ func New(baseDir string) *Backend {
 	cfg := config.Load(baseDir)
 	store := logs.NewStore(cfg.LogBufferSize)
 	store.PushLog("figcraft-gatekeeper", "INFO", "MCPSense (Win32 + GDI+) attached to Gatekeeper")
-	store.PushLog("harn", "INFO", "HARN Memory MCP registered in Owned tier")
 	store.PushAudit("hub", "START", "mcpsense-gdi", "Pure Go + Win32/GDI+ console started (zero WebView2, zero GPU driver DLLs, zero CGO)")
 	return &Backend{
 		BaseDir:       baseDir,
@@ -595,6 +595,23 @@ func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 		harnRAM = procs.HarnApp.RAMMB
 	}
 
+	harnPresent := procs.HarnMCP != nil || procs.HarnApp != nil || len(disc.OwnedHarnesses["harn"]) > 0
+	if !harnPresent {
+		for _, p := range []string{cfg.Harn.ExePath, cfg.Harn.CompanionExe} {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			if _, err := os.Stat(p); err == nil {
+				harnPresent = true
+				break
+			}
+			if _, err := exec.LookPath(p); err == nil {
+				harnPresent = true
+				break
+			}
+		}
+	}
+
 	owned := []OwnedMCP{
 		{
 			ID:           "figcraft-gatekeeper",
@@ -610,7 +627,9 @@ func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 			Sessions:     sessions,
 			Env:          fcEnv,
 		},
-		{
+	}
+	if harnPresent {
+		owned = append(owned, OwnedMCP{
 			ID:               "harn",
 			Name:             "HARN Memory MCP",
 			Status:           harnStatus,
@@ -625,7 +644,7 @@ func (b *Backend) Snapshot(manualCal bool) LiveSnapshot {
 			DBPath:           config.FormatFileSize(cfg.Harn.DBPath),
 			EagerMode:        disc.HarnEager,
 			Harnesses:        disc.OwnedHarnesses["harn"],
-		},
+		})
 	}
 
 	customLogs := map[string][]logs.LogEntry{}

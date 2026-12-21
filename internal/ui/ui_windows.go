@@ -1931,9 +1931,10 @@ func (a *App) drawLogs(x, y, w int32, snap backend.LiveSnapshot) int32 {
 
 	fh := a.dp(26)
 	lx := a.drawFilterBtnLeft(x, y+fh/2, "logs:mcp:fc", "FigCraft", a.logMCP == "figcraft-gatekeeper")
-	lx = a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:harn", "HARN", a.logMCP == "harn")
 	for _, m := range snap.Owned {
-		if m.IsCustom {
+		if m.ID == "harn" {
+			lx = a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:harn", "HARN", a.logMCP == "harn")
+		} else if m.IsCustom {
 			lx = a.drawFilterBtnLeft(lx+a.dp(3), y+fh/2, "logs:mcp:custom:"+m.ID, m.ID, a.logMCP == m.ID)
 		}
 	}
